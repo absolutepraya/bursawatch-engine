@@ -8,6 +8,7 @@ import re
 import sys
 from zoneinfo import ZoneInfo
 
+from legacy_emojis import remap_legacy_emojis
 from models import Checkpoint, SourceEvent
 
 _SHARED_FORMAT_BIN = Path(__file__).resolve().parents[2] / "lib-swing-format" / "bin"
@@ -73,7 +74,7 @@ def render_source_only_card(title: str, source_url: str | None = None, *,
 
 def render_source_reply(event: SourceEvent) -> str:
     """Keep the watcher's All text and source link; media has its own intents."""
-    all_content = _BOARD_FIELD.sub("", event.all_content)
+    all_content = _BOARD_FIELD.sub("", remap_legacy_emojis(event.all_content))
     if event.source.casefold() == "phintraco":
         try:
             return canonicalize_phintraco_message(
@@ -118,7 +119,7 @@ def render_historical_source_replies(event: SourceEvent) -> tuple[str, ...]:
 def render_resolved_source_card(event: SourceEvent | str, reason: str) -> tuple[str, tuple[str, ...]]:
     """Append lifecycle facts and return any displaced starter text as replies."""
     suffix = f"\n\n**Resolution:** {escape(reason)}\n**Last checked:** no Phintraco close recorded"
-    first = render_source_replies(event)[0] if isinstance(event, SourceEvent) else event
+    first = render_source_replies(event)[0] if isinstance(event, SourceEvent) else remap_legacy_emojis(event)
     parts = split_content(first, MAX_DISCORD_CHARACTERS - discord_length(suffix))
     return parts[0] + suffix, tuple(parts[1:])
 
@@ -204,7 +205,8 @@ def _primary_static(event: SourceEvent) -> tuple[str, bool]:
         "",
     ]
     if source_type := _TYPE.search(event.all_content):
-        lines.append(f"**Type:** {escape(space_inline_custom_emojis(source_type.group(1)))}")
+        value = remap_legacy_emojis(source_type.group(1))
+        lines.append(f"**Type:** {escape(space_inline_custom_emojis(value))}")
     source_fields = fields_from_canonical_message(event.all_content)
     canonical = {field.label:field.value for field in source_fields}
     canonical_targets = sorted((int(field.label.split()[-1]),field.value) for field in source_fields if field.label.startswith("Target "))
