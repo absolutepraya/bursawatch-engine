@@ -18,10 +18,20 @@ from render import (
 WIB = ZoneInfo("Asia/Jakarta")
 
 
-def test_primary_card_remaps_the_stored_guild_type_emoji() -> None:
-    event = replace(example_buy_event(), all_content="**Type:** Buy on Support <:up:1531285100346740766>")
+def test_primary_card_remaps_stored_guild_emojis_in_copied_fields() -> None:
+    event = replace(
+        example_buy_event(),
+        all_content=(
+            "**Type:** Buy on Support <:up:1531285100346740766>\n"
+            "**Reasons:** Support <:green:1531274822221434911>\n"
+            "**Chart:** Attached <:phintraco:1531272488645038091>"
+        ),
+    )
 
-    assert "**Type:** Buy on Support <:up:1571819360069357651>" in render_primary_card(event)
+    card = render_primary_card(event)
+    assert "**Type:** Buy on Support <:up:1571819360069357651>" in card
+    assert "**Reasons:** Support <:green:1571819335603855533>" in card
+    assert "**Chart:** Attached <:phintraco:1571819323188842629>" in card
 
 
 def test_source_reply_remaps_guild_emoji_without_changing_source_text() -> None:
