@@ -105,3 +105,45 @@ def retry_note(event: dict) -> str:
         return ""
     return (f"Scanner note: your previous submission for this item was rejected ({attempts} of {MAX_REJECTIONS} allowed). "
             f"Fix: {guidance} Correct only that problem and submit once more. After {MAX_REJECTIONS} rejections the item is skipped. ")
+
+
+MAX_REJECTION_SAMPLES = 500
+MAX_SAMPLE_EVIDENCE_CHARACTERS = 200
+
+
+def record_rejection_sample(path, payload: object, error: Exception, *, attempt: int) -> None:
+    """Keep a bounded private record of a rejected submission's shape.
+
+    It stores the field names and each subject's quoted evidence (already a
+    public source quotation, truncated), never the summary or post text, so a
+    repeated validator rejection can be diagnosed later. It never raises:
+    diagnostics must not change the submission outcome.
+    """
+    import os
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    try:
+        payload = payload if isinstance(payload, dict) else {}
+        items = payload.get("items") if isinstance(payload.get("items"), list) else [payload]
+        subjects = [item.get("subject") for item in items if isinstance(item, dict)]
+        row = {
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "event_key": payload.get("event_key") if isinstance(payload.get("event_key"), str) else None,
+            "error": " ".join(str(error).split())[:200],
+            "attempt": attempt,
+            "fields": sorted(str(key) for key in payload),
+            "item_fields": [sorted(str(key) for key in item) for item in payload.get("items", []) if isinstance(item, dict)] if "items" in payload else [],
+            "evidence": [subject["evidence"][:MAX_SAMPLE_EVIDENCE_CHARACTERS] for subject in subjects if isinstance(subject, dict) and isinstance(subject.get("evidence"), str)],
+        }
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        lines = path.read_text().splitlines() if path.exists() else []
+        lines = (lines + [json.dumps(row, ensure_ascii=False, sort_keys=True)])[-MAX_REJECTION_SAMPLES:]
+        temporary = path.with_suffix(".tmp")
+        with temporary.open("w") as output:
+            os.fchmod(output.fileno(), 0o600)
+            output.write("\n".join(lines) + "\n")
+        temporary.replace(path)
+    except Exception:
+        return

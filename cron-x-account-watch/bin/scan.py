@@ -1129,6 +1129,7 @@ def submit_analysis_payload(payload: object, dry_run: bool | None = None) -> dic
             except ValueError as error:
                 guidance = agent_feedback.guidance_for(error)
                 attempts = state.record_agent_rejection(event, guidance)
+                agent_feedback.record_rejection_sample(storage.parent / "agent-rejections.jsonl", payload, error, attempt=attempts)
                 final = attempts >= agent_feedback.MAX_REJECTIONS
                 if final:
                     if event.get("source_event_key") in value.get("source_events", {}):

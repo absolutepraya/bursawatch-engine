@@ -2,6 +2,13 @@
 
 This file supplements the repository root `AGENTS.md`. It is the development and domain source of truth for the agent-backed `cron-x-account-watch` package. `SKILL.md` remains the concise Hermes runtime prompt.
 
+
+Every rejected agent submission appends one bounded row to the private
+`agent-rejections.jsonl` beside the watcher state (last 500 rows, mode 0600):
+time, event key, validator error, attempt, field names, and each subject's
+quoted evidence truncated to 200 characters. It never stores summaries or post
+text, never changes the rejection outcome, and is runtime state, never Git.
+
 ## Runtime and authoritative source
 
 - `config/watches.json` is the migration fallback for watched-account configuration.

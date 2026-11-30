@@ -47,6 +47,13 @@ New ordinary company-news claims require `subject.company` with exactly
 `kind`, `name`, and exact supporting `evidence`. Noncompany subjects have no
 company details. Reject unknown fields and contradictory subject/route pairs.
 
+Evidence and company-name grounding compare text after folding presentation-only
+differences: typographic quotes and apostrophes, dashes, Markdown escapes,
+zero-width characters, Unicode compatibility forms, whitespace, and case. Quoted
+evidence may be wrapped in quotation marks or elided with `...`; each elided
+fragment must have at least three words and appear verbatim in source order.
+Paraphrase, invented text, and reordered fragments are still rejected.
+
 Every card focuses on one company, public or private. Counterparties can supply
 necessary context; do not duplicate a connected transaction. Use natural
 headlines prefixed with the verified current ticker and a colon when available;

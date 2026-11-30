@@ -79,3 +79,34 @@ def test_unknown_error_falls_back_to_a_generic_fix():
 ])
 def test_retry_note_only_appears_after_a_rejection(event, expected):
     assert retry_note(event) == expected
+
+
+def test_rejection_sample_records_shape_and_quoted_evidence_privately(tmp_path):
+    payload = {"event_key": "jukan05:1", "is_relevant": True, "items": [{
+        "title": "Samsung: Robot", "summary": "s", "route": "global_company_news", "ticker": "",
+        "subject": {"kind": "company", "name": "Samsung", "evidence": "x" * 500},
+    }]}
+    path = tmp_path / "agent-rejections.jsonl"
+    agent_feedback.record_rejection_sample(path, payload, ValueError("subject evidence must be quoted from supplied source text"), attempt=2)
+
+    row = json.loads(path.read_text().splitlines()[-1])
+    assert row["event_key"] == "jukan05:1"
+    assert row["error"] == "subject evidence must be quoted from supplied source text"
+    assert row["attempt"] == 2
+    assert row["fields"] == ["event_key", "is_relevant", "items"]
+    assert row["item_fields"] == [["route", "subject", "summary", "ticker", "title"]]
+    assert row["evidence"] == ["x" * 200]
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+
+
+def test_rejection_samples_are_bounded(tmp_path):
+    path = tmp_path / "agent-rejections.jsonl"
+    for index in range(agent_feedback.MAX_REJECTION_SAMPLES + 25):
+        agent_feedback.record_rejection_sample(path, {"event_key": f"p:{index}"}, ValueError("bad"), attempt=1)
+    rows = path.read_text().splitlines()
+    assert len(rows) == agent_feedback.MAX_REJECTION_SAMPLES
+    assert json.loads(rows[-1])["event_key"] == f"p:{agent_feedback.MAX_REJECTION_SAMPLES + 24}"
+
+
+def test_rejection_sample_never_raises_on_odd_payloads(tmp_path):
+    agent_feedback.record_rejection_sample(tmp_path / "missing" / "r.jsonl", "not a dict", ValueError("bad"), attempt=1)
