@@ -68,6 +68,7 @@ snapshot, public catalog review and backend boundary.
 the landing styles retain the approved Signal Fold identity. They are
 intentionally mirrored with the sibling application. Coordinate future brand
 changes across both packages. `public/landing/` holds source logos, charts and
-screenshots copied from `../launch-video/assets/`, approved for public use on
+screenshots copied from the launch film's `assets/` (now in
+`~/Documents/Hackathon Dumps/bursawatch/2026-sectors-hackathon/video/`), approved for public use on
 2026-10-05. The landing imports no private watcher configuration. See [DESIGN.md](DESIGN.md) and [AGENTS.md](AGENTS.md)
 for the active visual and engineering contracts.

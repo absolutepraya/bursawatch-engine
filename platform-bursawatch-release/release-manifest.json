@@ -31,14 +31,9 @@
       "paths": ["web-config/**", "web-landing/**"]
     },
     {
-      "id": "launch-video",
-      "handler": "metadata",
-      "paths": ["launch-video/**"]
-    },
-    {
       "id": "retired-packages",
       "handler": "metadata",
-      "paths": ["skill-guess-stock/**", "skill-profile-emoji/**"]
+      "paths": ["skill-guess-stock/**", "skill-profile-emoji/**", "launch-video/**"]
     },
     {
       "id": "lib-bursawatch-control",
