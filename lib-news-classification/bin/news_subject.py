@@ -136,7 +136,13 @@ def evidence_is_quoted(evidence: str, source: str) -> bool:
     text = comparable_text(evidence).strip(_QUOTE_EDGES)
     fragments = [fragment.strip(_QUOTE_EDGES) for fragment in _ELLIPSIS.split(text)]
     fragments = [fragment for fragment in fragments if fragment]
-    if not fragments or (len(fragments) > 1 and any(len(fragment.split()) < MIN_ELIDED_FRAGMENT_WORDS for fragment in fragments)):
+    if not fragments:
+        return False
+    # A literal source ellipsis is part of an exact quotation, not an omission.
+    if text in source:
+        return True
+    elided = len(fragments) > 1 or _ELLIPSIS.search(text) is not None
+    if elided and any(len(fragment.split()) < MIN_ELIDED_FRAGMENT_WORDS for fragment in fragments):
         return False
     position = 0
     for fragment in fragments:

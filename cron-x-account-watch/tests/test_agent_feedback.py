@@ -110,3 +110,23 @@ def test_rejection_samples_are_bounded(tmp_path):
 
 def test_rejection_sample_never_raises_on_odd_payloads(tmp_path):
     agent_feedback.record_rejection_sample(tmp_path / "missing" / "r.jsonl", "not a dict", ValueError("bad"), attempt=1)
+
+
+@pytest.mark.parametrize("items", [None, 1, "text"])
+def test_rejection_sample_is_written_for_malformed_items(tmp_path, items):
+    path = tmp_path / "agent-rejections.jsonl"
+    agent_feedback.record_rejection_sample(path, {"event_key": "p:1", "items": items}, ValueError("bad"), attempt=1)
+    row = json.loads(path.read_text().splitlines()[-1])
+    assert row["event_key"] == "p:1" and row["item_fields"] == []
+
+
+def test_rejection_sample_row_is_bounded_for_oversized_submissions(tmp_path):
+    path = tmp_path / "agent-rejections.jsonl"
+    items = [{"k" * 500: 1, "subject": {"evidence": "e" * 500}} for _ in range(10_000)]
+    payload = {"event_key": "p:" + "x" * 500, "items": items, **{f"f{index}": 1 for index in range(1000)}}
+    agent_feedback.record_rejection_sample(path, payload, ValueError("bad"), attempt=1)
+    line = path.read_text().splitlines()[-1]
+    assert len(line) < 20_000
+    row = json.loads(line)
+    assert len(row["item_fields"]) == agent_feedback.MAX_SAMPLE_ITEMS
+    assert len(row["evidence"]) == agent_feedback.MAX_SAMPLE_ITEMS

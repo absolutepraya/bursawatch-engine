@@ -117,3 +117,15 @@ def test_evidence_still_rejects_paraphrase_invented_or_reordered_text(evidence):
 def test_company_name_tolerates_typographic_apostrophe():
     value = {"kind": "company", "name": "Samsung Electronics'", "evidence": "Samsung Electronics' Device eXperience"}
     assert news_subject.validate_subject(value, SAMSUNG_SOURCE)["name"] == "Samsung Electronics'"
+
+
+def test_exact_quotation_with_a_literal_source_ellipsis_is_accepted():
+    source = "Samsung Electronics said wait... production resumed."
+    value = {"kind": "company", "name": "Samsung Electronics", "evidence": "Samsung Electronics said wait... production resumed."}
+    assert news_subject.validate_subject(value, source)["kind"] == "company"
+
+
+def test_single_short_fragment_with_an_elision_is_rejected():
+    value = {"kind": "company", "name": "Samsung Electronics", "evidence": "Samsung ..."}
+    with pytest.raises(ValueError, match="evidence"):
+        news_subject.validate_subject(value, SAMSUNG_SOURCE)

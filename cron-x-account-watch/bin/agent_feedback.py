@@ -109,6 +109,9 @@ def retry_note(event: dict) -> str:
 
 MAX_REJECTION_SAMPLES = 500
 MAX_SAMPLE_EVIDENCE_CHARACTERS = 200
+MAX_SAMPLE_ITEMS = 16
+MAX_SAMPLE_FIELDS = 32
+MAX_SAMPLE_FIELD_CHARACTERS = 40
 
 
 def record_rejection_sample(path, payload: object, error: Exception, *, attempt: int) -> None:
@@ -125,16 +128,22 @@ def record_rejection_sample(path, payload: object, error: Exception, *, attempt:
 
     try:
         payload = payload if isinstance(payload, dict) else {}
-        items = payload.get("items") if isinstance(payload.get("items"), list) else [payload]
-        subjects = [item.get("subject") for item in items if isinstance(item, dict)]
+        raw_items = payload.get("items")
+        listed = [item for item in raw_items if isinstance(item, dict)][:MAX_SAMPLE_ITEMS] if isinstance(raw_items, list) else []
+        subjects = [item.get("subject") for item in (listed if "items" in payload else [payload])]
+
+        def names(mapping: dict) -> list[str]:
+            return sorted(str(key)[:MAX_SAMPLE_FIELD_CHARACTERS] for key in list(mapping)[:MAX_SAMPLE_FIELDS])
+
+        event_key = payload.get("event_key")
         row = {
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "event_key": payload.get("event_key") if isinstance(payload.get("event_key"), str) else None,
+            "event_key": event_key[:MAX_SAMPLE_FIELD_CHARACTERS * 4] if isinstance(event_key, str) else None,
             "error": " ".join(str(error).split())[:200],
             "attempt": attempt,
-            "fields": sorted(str(key) for key in payload),
-            "item_fields": [sorted(str(key) for key in item) for item in payload.get("items", []) if isinstance(item, dict)] if "items" in payload else [],
-            "evidence": [subject["evidence"][:MAX_SAMPLE_EVIDENCE_CHARACTERS] for subject in subjects if isinstance(subject, dict) and isinstance(subject.get("evidence"), str)],
+            "fields": names(payload),
+            "item_fields": [names(item) for item in listed],
+            "evidence": [subject["evidence"][:MAX_SAMPLE_EVIDENCE_CHARACTERS] for subject in subjects if isinstance(subject, dict) and isinstance(subject.get("evidence"), str)][:MAX_SAMPLE_ITEMS],
         }
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
