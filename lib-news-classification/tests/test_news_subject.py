@@ -77,3 +77,55 @@ def test_ticker_must_be_in_supplied_evidence_and_does_not_determine_category():
     assert news_subject.validate_ticker("", source) is None
     with pytest.raises(ValueError, match="ticker"):
         news_subject.validate_ticker("UNTR", source)
+
+
+# Real X source (Jukan, 2026-11-28) whose evidence was repeatedly rejected.
+SAMSUNG_SOURCE = (
+    "The robot, called HR (Human Reference), is designed for manufacturing and logistics. "
+    "As part of a proof-of-concept trial, Samsung Electronics’ Device eXperience (DX) division will "
+    "evaluate HR’s performance by putting it to work at logistics facilities. "
+    "BREAKING: President Trump says the term Super intelligence “mandatory,” replacing AI — sources. "
+    "Laba BFIN\\_2026 naik 12%…"
+)
+
+
+@pytest.mark.parametrize("evidence", [
+    "Samsung Electronics' Device eXperience (DX) division will evaluate HR's performance",
+    "the term Super intelligence \"mandatory,\" replacing AI - sources",
+    '"Samsung Electronics’ Device eXperience (DX) division"',
+    "Laba BFIN_2026 naik 12%...",
+    "Samsung Electronics’ Device eXperience (DX) division will evaluate ... at logistics facilities",
+])
+def test_evidence_tolerates_typographic_and_markdown_variants_of_a_real_quote(evidence):
+    value = {"kind": "company", "name": "Samsung Electronics", "evidence": evidence}
+    assert news_subject.validate_subject(value, SAMSUNG_SOURCE)["kind"] == "company"
+
+
+@pytest.mark.parametrize("evidence", [
+    "Samsung Electronics will mass-produce humanoid robots",
+    "Samsung Electronics’ Device eXperience ... mass production in Vietnam",
+    "logistics facilities ... Samsung Electronics’ Device eXperience",
+    "...",
+    "Samsung ... HR",
+])
+def test_evidence_still_rejects_paraphrase_invented_or_reordered_text(evidence):
+    value = {"kind": "company", "name": "Samsung Electronics", "evidence": evidence}
+    with pytest.raises(ValueError, match="evidence"):
+        news_subject.validate_subject(value, SAMSUNG_SOURCE)
+
+
+def test_company_name_tolerates_typographic_apostrophe():
+    value = {"kind": "company", "name": "Samsung Electronics'", "evidence": "Samsung Electronics' Device eXperience"}
+    assert news_subject.validate_subject(value, SAMSUNG_SOURCE)["name"] == "Samsung Electronics'"
+
+
+def test_exact_quotation_with_a_literal_source_ellipsis_is_accepted():
+    source = "Samsung Electronics said wait... production resumed."
+    value = {"kind": "company", "name": "Samsung Electronics", "evidence": "Samsung Electronics said wait... production resumed."}
+    assert news_subject.validate_subject(value, source)["kind"] == "company"
+
+
+def test_single_short_fragment_with_an_elision_is_rejected():
+    value = {"kind": "company", "name": "Samsung Electronics", "evidence": "Samsung ..."}
+    with pytest.raises(ValueError, match="evidence"):
+        news_subject.validate_subject(value, SAMSUNG_SOURCE)

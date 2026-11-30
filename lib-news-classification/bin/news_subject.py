@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import re
+import unicodedata
 
 
 CONTRACT = "subject-v2"
@@ -96,12 +97,60 @@ def validate_subject(value: object, source_text: str | None = None) -> dict[str,
             raise ValueError("industry region is invalid")
         result["industry"] = dict(industry)
     if source_text is not None:
-        source = " ".join(source_text.split()).casefold()
-        if result["evidence"].casefold() not in source:
+        source = comparable_text(source_text)
+        if not evidence_is_quoted(result["evidence"], source):
             raise ValueError("subject evidence must be quoted from supplied source text")
-        if kind == "company" and result["name"].casefold() not in source:
+        if kind == "company" and comparable_text(result["name"]) not in source:
             raise ValueError("subject company name must be present in supplied source text")
     return result
+
+
+_PUNCTUATION = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'", "`": "'",
+    "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"', "\u2033": '"', "\u00ab": '"', "\u00bb": '"',
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2015": "-", "\u2212": "-",
+    "\u00a0": " ", "\u200b": None, "\u200c": None, "\u200d": None, "\u2060": None, "\ufeff": None,
+})
+_MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~])")
+_ELLIPSIS = re.compile(r"\s*(?:\.\.\.|\u2026)\s*")
+_QUOTE_EDGES = "\"' "
+MIN_ELIDED_FRAGMENT_WORDS = 3
+
+
+def comparable_text(value: str) -> str:
+    """Fold presentation-only differences a faithful quotation may introduce.
+
+    Typographic quotes, dashes, Markdown escapes, and whitespace change between
+    a rendered source and a model's copy without changing its words.
+    """
+    value = unicodedata.normalize("NFKC", _MARKDOWN_ESCAPE.sub(r"\1", value)).translate(_PUNCTUATION)
+    return " ".join(value.split()).casefold()
+
+
+def evidence_is_quoted(evidence: str, source: str) -> bool:
+    """Accept an exact quotation, optionally elided with an ellipsis.
+
+    Each elided fragment must appear verbatim and in source order, so
+    paraphrase, invented text, and reordering are still rejected.
+    """
+    text = comparable_text(evidence).strip(_QUOTE_EDGES)
+    fragments = [fragment.strip(_QUOTE_EDGES) for fragment in _ELLIPSIS.split(text)]
+    fragments = [fragment for fragment in fragments if fragment]
+    if not fragments:
+        return False
+    # A literal source ellipsis is part of an exact quotation, not an omission.
+    if text in source:
+        return True
+    elided = len(fragments) > 1 or _ELLIPSIS.search(text) is not None
+    if elided and any(len(fragment.split()) < MIN_ELIDED_FRAGMENT_WORDS for fragment in fragments):
+        return False
+    position = 0
+    for fragment in fragments:
+        found = source.find(fragment, position)
+        if found < 0:
+            return False
+        position = found + len(fragment)
+    return True
 
 
 def route_for(subject: Mapping[str, str], *, company_route: str = "id_stocks_news") -> str:
