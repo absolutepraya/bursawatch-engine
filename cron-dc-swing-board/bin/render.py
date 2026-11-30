@@ -8,6 +8,7 @@ import re
 import sys
 from zoneinfo import ZoneInfo
 
+from legacy_emojis import remap_legacy_emojis
 from models import Checkpoint, SourceEvent
 
 _SHARED_FORMAT_BIN = Path(__file__).resolve().parents[2] / "lib-swing-format" / "bin"
@@ -73,7 +74,7 @@ def render_source_only_card(title: str, source_url: str | None = None, *,
 
 def render_source_reply(event: SourceEvent) -> str:
     """Keep the watcher's All text and source link; media has its own intents."""
-    all_content = _BOARD_FIELD.sub("", event.all_content)
+    all_content = _BOARD_FIELD.sub("", remap_legacy_emojis(event.all_content))
     if event.source.casefold() == "phintraco":
         try:
             return canonicalize_phintraco_message(
@@ -118,7 +119,7 @@ def render_historical_source_replies(event: SourceEvent) -> tuple[str, ...]:
 def render_resolved_source_card(event: SourceEvent | str, reason: str) -> tuple[str, tuple[str, ...]]:
     """Append lifecycle facts and return any displaced starter text as replies."""
     suffix = f"\n\n**Resolution:** {escape(reason)}\n**Last checked:** no Phintraco close recorded"
-    first = render_source_replies(event)[0] if isinstance(event, SourceEvent) else event
+    first = render_source_replies(event)[0] if isinstance(event, SourceEvent) else remap_legacy_emojis(event)
     parts = split_content(first, MAX_DISCORD_CHARACTERS - discord_length(suffix))
     return parts[0] + suffix, tuple(parts[1:])
 
@@ -197,15 +198,16 @@ def primary_card_requires_source_reply(event: SourceEvent) -> bool:
 
 def _primary_static(event: SourceEvent) -> tuple[str, bool]:
     # These segments already carry the watcher's transport escaping.
-    analyst_name, _ = _source_analyst(event)
+    content = remap_legacy_emojis(event.all_content)
+    analyst_name, _ = _source_analyst(content)
     lines = [
         f"### {PHINTRACO_EMOJI} {escape(event.ticker)}: Buy",
         analyst_byline(analyst_name, "Phintraco Sekuritas"),
         "",
     ]
-    if source_type := _TYPE.search(event.all_content):
+    if source_type := _TYPE.search(content):
         lines.append(f"**Type:** {escape(space_inline_custom_emojis(source_type.group(1)))}")
-    source_fields = fields_from_canonical_message(event.all_content)
+    source_fields = fields_from_canonical_message(content)
     canonical = {field.label:field.value for field in source_fields}
     canonical_targets = sorted((int(field.label.split()[-1]),field.value) for field in source_fields if field.label.startswith("Target "))
     matches = (len(canonical) == len(source_fields) and canonical.get("Entry") == event.plan.entry
@@ -224,11 +226,11 @@ def _primary_static(event: SourceEvent) -> tuple[str, bool]:
     for label,value in extra_stops:
         lines.append(f"**{label}:** {escape(value)}")
     lines.append(f"**Signal date:** {format_wib(event.published_at)}")
-    chart = next((line for line in event.all_content.splitlines() if line.startswith("**Chart:**")), None)
+    chart = next((line for line in content.splitlines() if line.startswith("**Chart:**")), None)
     if chart:
         lines.append(chart)
 
-    reasons = _source_reasons(event.all_content)
+    reasons = _source_reasons(content)
     complete = "\n".join(lines + (["", f"**Reasons:** {reasons}"] if reasons else []))
     if discord_length(complete) <= STATIC_CARD_BUDGET:
         return complete, False
@@ -281,9 +283,9 @@ def render_history_replies(when: str, detail: str) -> tuple[str, ...]:
     return tuple(replies)
 
 
-def _source_analyst(event: SourceEvent) -> tuple[str | None, str | None]:
+def _source_analyst(content: str) -> tuple[str | None, str | None]:
     """Use only an analyst identity retained in source-rendered content."""
-    match = _BYLINE.search(event.all_content)
+    match = _BYLINE.search(content)
     if match:
         byline = match.group(1)
         if "," in byline:
@@ -292,7 +294,7 @@ def _source_analyst(event: SourceEvent) -> tuple[str | None, str | None]:
                 return name, role
         if byline == "Phintraco Sekuritas":
             return None, None
-    for line in event.all_content.splitlines():
+    for line in content.splitlines():
         source_match = re.search(
             r"\|\s*([^,\n|]+),\s*(?:Investment Advisor|Phintraco Sekuritas)\s*$",
             line,

@@ -10,11 +10,49 @@ from render import (
     render_history,
     render_history_replies,
     render_primary_card,
+    render_source_reply,
     render_source_only_card,
 )
 
 
 WIB = ZoneInfo("Asia/Jakarta")
+
+
+def test_primary_card_remaps_stored_guild_emojis_in_copied_fields() -> None:
+    event = replace(
+        example_buy_event(),
+        all_content=(
+            "**Type:** Buy on Support <:up:1531285100346740766>\n"
+            "**Reasons:** Support <:green:1531274822221434911>\n"
+            "**Chart:** Attached <:phintraco:1531272488645038091>"
+        ),
+    )
+
+    card = render_primary_card(event)
+    assert "**Type:** Buy on Support <:up:1571819360069357651>" in card
+    assert "**Reasons:** Support <:green:1571819335603855533>" in card
+    assert "**Chart:** Attached <:phintraco:1571819323188842629>" in card
+
+
+def test_source_reply_remaps_guild_emoji_without_changing_source_text() -> None:
+    event = replace(
+        example_buy_event(),
+        source="x",
+        source_url="https://x.com/doktermarket/status/123",
+        all_content=(
+            "### <:twitter:1531672630602498129> Chart context\n"
+            "-# <:doktermarket:1540234049807720508> Dokter Market\n"
+            "Source text :up: <:unknown:123>\n"
+            "[View on X](<https://x.com/doktermarket/status/123>)"
+        ),
+    )
+
+    assert render_source_reply(event) == (
+        "### <:twitter:1571819395527737445> Chart context\n"
+        "-# <:doktermarket:1571819446513832036> Dokter Market\n"
+        "Source text :up: <:unknown:123>\n"
+        "[View on X](<https://x.com/doktermarket/status/123>)"
+    )
 
 
 def test_primary_card_uses_ticker_first_and_live_fields() -> None:
