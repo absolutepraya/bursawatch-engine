@@ -38,7 +38,18 @@ The lookup never selects a category, sends a message, or changes source state.
 
 ## Catalog revision transitions
 
-Each `legacy_seed.catalog_revision` is immutable cursor-boundary provenance.
+For a natively bootstrapped future-only root, whose cursors have no
+`legacy_seed`, use the shared `unchanged_projection_transition.py` with
+`--platform rss` when all RSS catalog rows and selected securities are
+unchanged. Apply requires `BURSAWATCH_UNCHANGED_PROJECTION_TRANSITION_ALLOW_APPLY=1`.
+It fingerprints the source state and advances only the marker and
+new journal. Native intake validates the catalog and watcher revision markers,
+but does not validate a seed-origin journal chain. Do not use this path for a
+root with any legacy-seeded cursor. Pause the writer and confirm no run is in
+flight before either transition path is applied.
+
+For a legacy-seeded root, each `legacy_seed.catalog_revision` is immutable
+cursor-boundary provenance.
 The four seeds must share one origin revision and one legacy-state digest. The
 runtime accepts a marker later than that origin only when every adjacent RSS
 journal from the origin through the marker is private, complete, and bound to
@@ -55,8 +66,8 @@ the writer's exact private regular-file pattern before resuming. Unsafe modes,
 symlinks, malformed temporary names, and other unexpected entries still
 block.
 
-`bin/compatible_catalog_transition.py` handles one adjacent edge per preview
-and apply. Provide the prior and target effective catalog snapshot files, the
+For a legacy-seeded root, `bin/compatible_catalog_transition.py` handles one
+adjacent edge per preview and apply. Provide the prior and target effective catalog snapshot files, the
 RSS state root, and a fresh private plan file outside that root. The command
 loads the current validated Stockbit watcher config for both actions. The
 preview writes a mode `0600` plan into a private directory and never changes
@@ -106,11 +117,11 @@ The adapter keeps ETag and Last-Modified values in its endpoint-local
 `http-validators.json`. Conditional requests reuse those values. A 304 produces
 an empty result without cursor movement, and validators from a new response
 are stored only after successful endpoint ingestion.
-The production runner checks the effective Source Catalog and validated
-Stockbit config against their reader markers and validates the complete
-seed-origin-to-marker journal chain before fetching. It never bootstraps from
-the latest item. Each live page is checked for the preflight ordering; if an
-untruncated page omits its cursor and contains an item tied at the cursor
+The runner checks the effective Source Catalog and validated Stockbit config
+against their reader markers. Legacy-seeded roots also require the complete
+seed-origin-to-marker journal chain before fetching. A native future-only root
+anchors at the newest item on its first poll. Each live page is checked for the
+preflight ordering; if an untruncated page omits its cursor and contains an item tied at the cursor
 timestamp, hold that lane because the order is unclear.
 Publication time remains event data. A missing or mismatched watcher revision
 blocks new RSS intake, while already accepted inbox work can still settle
