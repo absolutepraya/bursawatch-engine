@@ -169,7 +169,23 @@ def _read_revision(path: Path) -> int:
     return record["revision"]
 
 
-def build_plan(prior: dict[str, Any], target: dict[str, Any], state_root: Path, *, allow_target_revision: bool = False) -> dict[str, Any]:
+def _retirement(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Prove a retire change only removes enabled rows: every remaining row is identical to its prior row.
+
+    Returns the retired rows and the endpoints left with no enabled row. A retained endpoint keeps its cursor.
+    """
+    prior_by_identity = {(row["endpoint_id"], row["capability_id"]): row for row in before}
+    if any(prior_by_identity.get((row["endpoint_id"], row["capability_id"])) != row for row in after):
+        raise TransitionBlocked("retire may only remove enabled Telegram subscriptions, never change or add one")
+    kept = {(row["endpoint_id"], row["capability_id"]) for row in after}
+    retired = [row for row in before if (row["endpoint_id"], row["capability_id"]) not in kept]
+    if not retired:
+        raise TransitionBlocked("retire requires at least one enabled Telegram subscription to be removed")
+    remaining = {row["endpoint_id"] for row in after}
+    return retired, sorted({row["endpoint_id"] for row in retired} - remaining)
+
+
+def build_plan(prior: dict[str, Any], target: dict[str, Any], state_root: Path, *, allow_target_revision: bool = False, retire: bool = False) -> dict[str, Any]:
     if state_root.expanduser().is_symlink():
         raise TransitionBlocked("source state root is a symlink")
     root = state_root.expanduser().resolve(strict=True)
@@ -188,7 +204,11 @@ def build_plan(prior: dict[str, Any], target: dict[str, Any], state_root: Path, 
         raise TransitionBlocked("selected securities changed across catalog revisions")
     before = _enabled_telegram_projection(prior)
     after = _enabled_telegram_projection(target)
-    if before != after:
+    retired_rows: list[dict[str, Any]] = []
+    retired_endpoints: list[str] = []
+    if retire:
+        retired_rows, retired_endpoints = _retirement(before, after)
+    elif before != after:
         raise TransitionBlocked("enabled Telegram subscriptions changed across catalog revisions")
 
     revision_path = root / "catalog-revision.json"
@@ -222,7 +242,13 @@ def build_plan(prior: dict[str, Any], target: dict[str, Any], state_root: Path, 
     state_files = _state_hashes(root, {revision_path, transition_path})
     if any(state_files.get(path) != digest for path, digest in cursor_hashes.items()):
         raise TransitionBlocked("source cursor inventory changed while planning")
+    retire_fields: dict[str, Any] = {}
+    if retire:
+        # Retiring leaves the removed endpoint's cursor in place and inert: no enabled subscription reads it, and the
+        # strict compatible transition refuses to re-enable one, so a stale cursor can never be replayed by accident.
+        retire_fields = {"retire": True, "retired_rows_sha256": _sha256(_json_bytes(retired_rows)), "retired_endpoints": retired_endpoints}
     return {
+        **retire_fields,
         "version": 1,
         "status": "preview",
         "apply": False,
@@ -240,13 +266,13 @@ def build_plan(prior: dict[str, Any], target: dict[str, Any], state_root: Path, 
     }
 
 
-def apply_plan(expected: dict[str, Any], prior: dict[str, Any], target: dict[str, Any], state_root: Path) -> dict[str, Any]:
+def apply_plan(expected: dict[str, Any], prior: dict[str, Any], target: dict[str, Any], state_root: Path, *, retire: bool = False) -> dict[str, Any]:
     if state_root.expanduser().is_symlink():
         raise TransitionBlocked("source state root is a symlink")
     root = state_root.expanduser().resolve(strict=True)
     transition_path = root / "catalog-transitions" / f"compatible-{prior.get('revision')}-to-{target.get('revision')}.json"
     journal_exists = transition_path.exists()
-    plan = build_plan(prior, target, root, allow_target_revision=journal_exists)
+    plan = build_plan(prior, target, root, allow_target_revision=journal_exists, retire=retire)
     if plan != expected:
         raise TransitionBlocked("catalog or source state changed after preview")
     if journal_exists:
@@ -283,6 +309,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--target-catalog", type=Path, required=True)
     parser.add_argument("--state-root", type=Path, required=True)
     parser.add_argument("--plan-file", type=Path, required=True, help="private plan outside the source state root")
+    parser.add_argument("--retire", action="store_true", help="allow the target catalog to only remove enabled subscriptions; every remaining row must be identical")
     return parser
 
 
@@ -308,12 +335,12 @@ def main(argv: list[str] | None = None) -> int:
         prior = _load_object(args.prior_catalog, "prior effective catalog")
         target = _load_object(args.target_catalog, "target effective catalog")
         if args.action == "preview":
-            plan = build_plan(prior, target, args.state_root.expanduser())
+            plan = build_plan(prior, target, args.state_root.expanduser(), retire=args.retire)
             _write_new_private_json(plan_file, plan)
             print(json.dumps({"status": "preview", "from_revision": plan["from_revision"], "to_revision": plan["to_revision"], "enabled_telegram_endpoints": plan["enabled_telegram_endpoints"], "preserved_cursor_count": len(plan["cursor_sha256"]), "state_file_count": len(plan["state_files"]), "plan_file": str(plan_file), "plan_sha256": _sha256(_json_bytes(plan))}, sort_keys=True))
             return 0
         expected = _load_object(plan_file, "catalog transition plan", private=True)
-        result = apply_plan(expected, prior, target, args.state_root.expanduser())
+        result = apply_plan(expected, prior, target, args.state_root.expanduser(), retire=args.retire)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (IntakeBlocked, KeyError, OSError, TypeError, ValueError, TransitionBlocked) as error:

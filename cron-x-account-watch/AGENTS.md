@@ -210,6 +210,48 @@ followed it with migration 031 and the 9 to 10 edge, Wall St Engine (@wallstengi
 migration 032 and the 10 to 11 edge. A new profile's emoji is an
 application emoji created with `profile-emoji` before the seed is written.
 
+## Pausing and removing an account
+
+Pausing and removing are one change, a reviewed **retire edge**. Never disable a profile on its own in the
+live watcher configuration: `cron-x-source-ingest` compares the number of enabled profiles and the
+projection of every X subscription row with the pinned revision on every run, so a lone `enabled: false`
+fails the whole X intake closed for every account. Quieting a profile through its `forward_*` flags and
+`thread_handling.mode: "disabled"` is a safe stopgap, but it still polls and queues nothing useful.
+
+A retire edge disables the endpoint's subscription rows and the profile together and leaves every other row
+byte-identical. Its cursor and per-profile state stay in place and inert. Nothing is deleted or replayed.
+
+Adding one is a table entry, not new transition logic, in `cron-x-source-ingest/bin/compatible_catalog_transition.py`:
+
+1. Add the target revision to `GENERATION_REVISIONS` and a `GENERATION_EDGES` row with `"op": "retire"`, the
+   `prior` revision, the `endpoint`, a unique `journal` name, and a `label`.
+2. Add the profile to `PROFILE_DISABLED_FROM` at that revision and set `ENABLED_PROFILES_AT[revision]` to the
+   enabled count after the retirement. Do not add a projection digest constant: a retire revision has none.
+3. Copy the `test_retire_edge_*` tests for the new edge and rehearse on copies of the live state roots with the
+   real effective catalogs.
+4. Release the code before any data change. Until the live catalog moves, nothing changes at runtime.
+
+A retire revision is pinned by the journaled transition that proved it, not by a code constant. The preview
+checks structurally that the target is the prior projection with only that endpoint's rows disabled (identity,
+capability, routing and credential fields identical, and `enabled`, `source` and `settings` free to change),
+then records the exact projection digest in the journal and in the generation marker. Every later run
+recomputes the live projection and requires it to equal the marker, the enabled endpoint set, and the full
+chain of completed journals. A retire revision never starts a fresh generation, and a hand-written marker
+without its journal is rejected. After cutover a follow-up change may pin the live digest as a constant if a
+fresh generation at that revision is ever needed.
+
+For cutover, pause the X, Telegram, and RSS source writers through their supported desired-schedule interfaces
+and confirm that no run of each writer is in flight. Then publish the catalog revision with the endpoint's rows
+disabled and disable the profile in the watcher configuration. Preview and apply the X edge and the applicable
+Telegram and RSS unchanged-projection transitions while their writers remain paused. Resume each writer through
+the same supported interface and verify the applied schedule revisions and subsequent heartbeats. Each live step
+needs current-chat approval. Events already queued for the profile still deliver, because `enabled: false` never
+suppresses queued work. Keep the disabled profile in the watcher configuration: later X transition planning
+requires every reviewed profile. Never rename or reuse its ID.
+
+Resume is not supported by this edge. Re-enabling an endpoint needs its own reviewed edge that starts it from a
+fresh future-only cursor, because the retired endpoint's old cursor would otherwise replay the paused gap.
+
 The onboarding response must clearly separate observed facts, proposed defaults,
 and unresolved decisions. A missing custom emoji may remain an explicit empty
 value when the user accepts that default. Never invent a Discord emoji ID or

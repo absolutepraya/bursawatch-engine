@@ -155,6 +155,37 @@ def test_four_fixed_lanes_and_frozen_revision(tmp_path):
     assert inbox.events[0]["payload"]["watch_config_revision"] == 7
 
 
+def test_native_rss_root_advances_for_unchanged_projection_and_keeps_polling(tmp_path, monkeypatch):
+    import copy
+    import unchanged_projection_transition as transition
+    from runner import uses_legacy_seed
+
+    root = tmp_path / "rss"
+    root.mkdir(mode=0o700)
+    snapshot, loaded = snapshot_and_config()
+    snapshot["selected_securities"] = []
+    snapshot["subscriptions"].append({"platform": "x", "endpoint_id": "x:example", "capability_id": "company_news", "enabled": True})
+    inbox = Inbox()
+    fetch = lambda feed, **_kwargs: SimpleNamespace(not_modified=False, articles=[Article(feed.lane, feed.label, "boundary", "https://snips.stockbit.com/example", "Title", "Text", NOW)])
+    assert all(row["status"] == "bootstrapped" for row in run_once(snapshot, loaded, root, inbox, NOW, fetch_feed=fetch))
+    assert not uses_legacy_seed(root)
+    before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    target = copy.deepcopy(snapshot)
+    target["revision"] = 5
+    target["subscriptions"][-1]["enabled"] = False
+
+    plan = transition.build_plan("rss", snapshot, target, root)
+    monkeypatch.setenv(transition.APPLY_ENV, "1")
+    transition.apply_plan(plan, "rss", snapshot, target, root)
+
+    after = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert {p for p in before if before[p] != after[p]} == {Path("catalog-revision.json")}
+    assert set(after) - set(before) == {Path("catalog-transitions/4-to-5.json")}
+    result = run_once(target, loaded, root, inbox, NOW, fetch_feed=lambda *_a, **_k: SimpleNamespace(not_modified=True, articles=()))
+    assert [row["status"] for row in result] == ["empty"] * 4
+    assert inbox.events == []
+
+
 def _seeded_rss_root(root: Path) -> dict[str, bytes]:
     root.mkdir()
     (root / "catalog-revision.json").write_text('{"revision":4}')

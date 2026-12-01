@@ -1791,6 +1791,172 @@ def test_generation_edge_fresh_generation_may_start_at_reviewed_revision_11(tmp_
     assert marker["revision"] == 11 and "edge" not in marker["generation"]
 
 
+# --- Reviewed retire edge: catalog revision 11 to 12 (Wall St Engine paused/removed) ----
+
+def _retired_snapshot(snapshot11, endpoint=WSE, **row_changes):
+    """Revision 12 is revision 11 with the endpoint's subscription rows disabled, whatever the catalog does to source/settings."""
+    rows = []
+    for row in snapshot11["subscriptions"]:
+        row = dict(row)
+        if row["endpoint_id"] == endpoint:
+            row.update(enabled=False, source="endpoint_override", settings={}, **row_changes)
+        rows.append(row)
+    return {"revision": 12, "subscriptions": rows}
+
+
+def _rev11_root(tmp_path, monkeypatch):
+    """A root that went through every real edge up to 11, exactly like production, with Wall St Engine bootstrapped."""
+    root, snapshot10, _profiles10, snapshot11, profiles11 = _rev10_root(tmp_path, monkeypatch)
+    x_transition.apply(x_transition.preview(snapshot10, snapshot11, root), snapshot10, snapshot11, root)
+    run_once(snapshot11, profiles11, root, Inbox(), NOW, fetch_profile=_fetch_one)  # Wall St Engine bootstraps future-only
+    snapshot12 = _retired_snapshot(snapshot11)
+    profiles12 = tuple(replace(p, enabled=False) if p.id == "wallstengine" else p for p in profiles11)
+    return root, snapshot11, profiles11, snapshot12, profiles12
+
+
+def _sha_rows(snapshot):
+    rows = sorted([r for r in snapshot["subscriptions"] if r["platform"] == "x"], key=lambda r: (r["endpoint_id"], r["capability_id"]))
+    return hashlib.sha256(x_transition._canonical(rows)).hexdigest()
+
+
+def test_retire_edge_11_to_12_pauses_one_account_without_touching_any_cursor(tmp_path, monkeypatch):
+    root, snapshot11, profiles11, snapshot12, profiles12 = _rev11_root(tmp_path, monkeypatch)
+    before = _cursor_bytes(root)
+    assert len(before) == 11
+    plan = x_transition.preview(snapshot11, snapshot12, root)
+    assert (plan["from_revision"], plan["to_revision"], plan["retired_endpoint"]) == (11, 12, WSE)
+    assert "added_endpoint" not in plan and plan["projection_sha256"]["target"] == _sha_rows(snapshot12)
+    monkeypatch.delenv(x_transition.APPLY_ENV)
+    with pytest.raises(x_transition.TransitionBlocked):
+        x_transition.apply(plan, snapshot11, snapshot12, root)  # guard variable absent
+    assert json.loads((root / "catalog-revision.json").read_text())["revision"] == 11
+    monkeypatch.setenv(x_transition.APPLY_ENV, "1")
+    assert x_transition.apply(plan, snapshot11, snapshot12, root)["to_revision"] == 12
+    record = json.loads((root / "catalog-revision.json").read_text())
+    assert record["revision"] == 12 and record["generation"]["edge"] == "11-to-12"
+    assert record["generation"]["projection_sha256"] == _sha_rows(snapshot12)
+    assert {p.name for p in (root / "catalog-transitions").iterdir()} == {
+        "generation-8-to-9.json", "generation-9-to-10.json", "generation-10-to-11.json", "generation-11-to-12.json"}
+    assert _cursor_bytes(root) == before  # the paused account's cursor stays in place, inert
+    assert x_transition.apply(plan, snapshot11, snapshot12, root)["status"] == "applied"  # idempotent
+    inbox = Inbox()
+    fetched = []
+    outcomes = run_once(snapshot12, profiles12, root, inbox, NOW, fetch_profile=lambda profile, **kw: fetched.append(profile.id) or _fetch_one(profile, **kw))
+    assert len(outcomes) == 10 and "wallstengine" not in fetched and WSE not in {row["endpoint_id"] for row in outcomes}
+    assert inbox.events == [] and _cursor_bytes(root) == before
+    with pytest.raises(IntakeBlocked):
+        x_transition.require_catalog_revision(root, 11, lambda *_a: None, snapshot=snapshot11, profiles=profiles11)
+
+
+def test_retire_edge_apply_resumes_after_interruption(tmp_path, monkeypatch):
+    root, snapshot11, _profiles11, snapshot12, profiles12 = _rev11_root(tmp_path, monkeypatch)
+    monkeypatch.setenv(x_transition.APPLY_ENV, "1")
+    plan = x_transition.preview(snapshot11, snapshot12, root)
+    real = x_transition._write_private_json
+    marker = root / "catalog-revision.json"
+
+    def crash_on_marker(path, value):
+        if path == marker:
+            raise OSError("simulated crash before the marker is replaced")
+        return real(path, value)
+
+    monkeypatch.setattr(x_transition, "_write_private_json", crash_on_marker)
+    with pytest.raises(OSError):
+        x_transition.apply(plan, snapshot11, snapshot12, root)
+    assert json.loads(marker.read_text())["revision"] == 11
+    monkeypatch.setattr(x_transition, "_write_private_json", real)
+    assert x_transition.preview(snapshot11, snapshot12, root) == plan
+    assert x_transition.apply(plan, snapshot11, snapshot12, root)["status"] == "applied"
+    x_transition.require_catalog_revision(root, 12, lambda *_a: None, snapshot=snapshot12, profiles=profiles12)
+
+
+@pytest.mark.parametrize("change", [
+    "other_endpoint_row_changed", "retired_row_still_enabled", "retired_identity_changed", "row_added", "row_missing", "nothing_retired", "wrong_revision"])
+def test_retire_edge_rejects_anything_but_disabling_the_reviewed_endpoint(tmp_path, monkeypatch, change):
+    root, snapshot11, _profiles11, snapshot12, _profiles12 = _rev11_root(tmp_path, monkeypatch)
+    bad = json.loads(json.dumps(snapshot12))
+    wse = [r for r in bad["subscriptions"] if r["endpoint_id"] == WSE]
+    other = next(r for r in bad["subscriptions"] if r["endpoint_id"] != WSE)
+    if change == "other_endpoint_row_changed":
+        other["settings"] = {"changed": True}
+    elif change == "retired_row_still_enabled":
+        wse[0]["enabled"] = True
+    elif change == "retired_identity_changed":
+        wse[0]["publisher_id"] = "x-someoneelse"
+    elif change == "row_added":
+        bad["subscriptions"].append(dict(other, endpoint_id="x:someoneelse"))
+    elif change == "row_missing":
+        bad["subscriptions"].remove(wse[0])
+    elif change == "nothing_retired":
+        bad = json.loads(json.dumps(snapshot11)); bad["revision"] = 12
+    else:
+        bad["revision"] = 13
+    with pytest.raises(x_transition.TransitionBlocked):
+        x_transition.preview(snapshot11, bad, root)
+    assert json.loads((root / "catalog-revision.json").read_text())["revision"] == 11
+
+
+@pytest.mark.parametrize("tamper", ["marker_digest", "marker_without_edge", "journal_target_digest", "journal_removed", "extra_entry", "earlier_journal_marker"])
+def test_retire_edge_runtime_rejects_tampered_state(tmp_path, monkeypatch, tamper):
+    root, snapshot11, _profiles11, snapshot12, profiles12 = _rev11_root(tmp_path, monkeypatch)
+    monkeypatch.setenv(x_transition.APPLY_ENV, "1")
+    x_transition.apply(x_transition.preview(snapshot11, snapshot12, root), snapshot11, snapshot12, root)
+    marker, directory = root / "catalog-revision.json", root / "catalog-transitions"
+    record = json.loads(marker.read_text())
+    if tamper == "marker_digest":
+        record["generation"]["projection_sha256"] = "0" * 64
+        marker.write_text(json.dumps(record))
+    elif tamper == "marker_without_edge":
+        del record["generation"]["edge"]  # a hand-written marker must never self-certify a retire revision
+        marker.write_text(json.dumps(record))
+        for journal in directory.iterdir():
+            journal.unlink()
+        directory.rmdir()
+    elif tamper == "journal_target_digest":
+        journal = directory / "generation-11-to-12.json"
+        data = json.loads(journal.read_text())
+        data["plan"]["projection_sha256"]["target"] = "0" * 64
+        journal.write_text(json.dumps(data))
+    elif tamper == "journal_removed":
+        (directory / "generation-11-to-12.json").unlink()
+    elif tamper == "extra_entry":
+        (directory / "unexpected.json").write_text("{}")
+    else:
+        earlier = directory / "generation-10-to-11.json"
+        data = json.loads(earlier.read_text())
+        data["plan"]["projection_sha256"]["target"] = "0" * 64
+        earlier.write_text(json.dumps(data))
+    for path in (marker, *directory.glob("*.json")) if directory.exists() else (marker,):
+        path.chmod(0o600)
+    with pytest.raises(IntakeBlocked):
+        x_transition.require_catalog_revision(root, 12, lambda *_a: None, snapshot=snapshot12, profiles=profiles12)
+
+
+def test_retire_edge_revision_12_fails_closed_unless_profile_and_catalog_agree(tmp_path, monkeypatch):
+    root, snapshot11, profiles11, snapshot12, profiles12 = _rev11_root(tmp_path, monkeypatch)
+    monkeypatch.setenv(x_transition.APPLY_ENV, "1")
+    x_transition.apply(x_transition.preview(snapshot11, snapshot12, root), snapshot11, snapshot12, root)
+    before = _cursor_bytes(root)
+    with pytest.raises(IntakeBlocked):  # profile still enabled while its subscription is retired
+        run_once(snapshot12, profiles11, root, Inbox(), NOW, fetch_profile=_fetch_one)
+    with pytest.raises(IntakeBlocked):  # profile disabled while its subscription is still enabled
+        run_once(snapshot11, profiles12, root, Inbox(), NOW, fetch_profile=_fetch_one)
+    assert _cursor_bytes(root) == before
+
+
+def test_retire_edge_has_no_fresh_generation_without_its_journaled_proof(tmp_path, monkeypatch):
+    _root, _snapshot11, _profiles11, snapshot12, profiles12 = _rev11_root(tmp_path, monkeypatch)
+    with pytest.raises(IntakeBlocked):
+        run_once(snapshot12, profiles12, tmp_path / "fresh12", Inbox(), NOW, fetch_profile=_fetch_one)
+
+
+def test_retire_edge_is_the_only_reason_the_enabled_count_may_drop(tmp_path, monkeypatch):
+    root, snapshot11, profiles11, _snapshot12, _profiles12 = _rev11_root(tmp_path, monkeypatch)
+    paused = tuple(replace(p, enabled=False) if p.id == "wallstengine" else p for p in profiles11)
+    with pytest.raises(IntakeBlocked):  # the old behavior this feature exists to replace: a revision 11 pause fails closed
+        run_once(snapshot11, paused, root, Inbox(), NOW, fetch_profile=_fetch_one)
+
+
 def test_fatal_run_logs_only_the_exception_type_for_diagnosis(monkeypatch, capsys):
     # Fatal runs were undiagnosable: the cause was discarded with `from None`.
     posted = []

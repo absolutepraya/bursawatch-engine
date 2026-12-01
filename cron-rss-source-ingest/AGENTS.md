@@ -32,8 +32,20 @@ frozen snapshot.
 
 ## Catalog revision compatibility
 
-Each cursor's `legacy_seed.catalog_revision` is immutable provenance for the
-original boundary. All four seeds must share one origin revision and one
+Choose the transition by cursor origin. A natively bootstrapped future-only
+root has no `legacy_seed` in any cursor. When every RSS catalog row and the
+selected securities are unchanged, advance it with
+`lib-bursawatch-source-ingest/bin/unchanged_projection_transition.py`, using
+`--platform rss` and `BURSAWATCH_UNCHANGED_PROJECTION_TRANSITION_ALLOW_APPLY=1`
+for apply. It fingerprints the root and writes only the revision marker and
+the new journal. The native runner checks the
+catalog and watcher revision markers, but does not validate a seed-origin
+journal chain. Do not use this path for a root with any legacy-seeded cursor.
+For either path, pause the source writer and confirm no run is in flight before
+applying, and use fresh catalog snapshots and a private preview plan.
+
+For a legacy-seeded root, each cursor's `legacy_seed.catalog_revision` is
+immutable provenance for the original boundary. All four seeds must share one origin revision and one
 legacy-state digest. The source reader's `catalog-revision.json` marker may
 advance beyond that origin only when every adjacent RSS transition journal
 from the origin through the marker is present, private, complete, and bound to
@@ -50,8 +62,8 @@ pattern when fingerprinting state; an apply with the unchanged reviewed plan
 removes those leftovers before resuming. Symlinks, unsafe modes, malformed
 temporary names, and other unexpected entries still block.
 
-`bin/compatible_catalog_transition.py` previews or applies exactly one
-adjacent edge. It takes `--prior-catalog`, `--target-catalog`, `--state-root`,
+For a legacy-seeded root, `bin/compatible_catalog_transition.py` previews or
+applies exactly one adjacent edge. It takes `--prior-catalog`, `--target-catalog`, `--state-root`,
 and `--plan-file`; it loads and validates the current Stockbit watcher config
 for each action. Refresh both effective catalog snapshots before each edge.
 Use a new private plan file outside the RSS state root for every preview:
@@ -233,13 +245,13 @@ both validator pairs without source text.
 fetch feeds, read `.env` or token files, access either owner state, or send
 messages. Runtime heartbeats use the existing Stockbit heartbeat operation
 through the shared Delivery Owner and contain counts only.
-Before polling, the production runner requires the state marker to match the
-effective Source Catalog and the watcher marker to match the validated live
-Stockbit config. It accepts four reviewed seeds with one immutable origin
-revision only when the complete adjacent journal chain proves the current
-RSS projection and watcher-config revision. It never bootstraps from the
-latest page item. Every live page is checked against the preflight
-timestamp/GUID ordering. If the cursor is absent from an untruncated page and
+Before polling, the runner requires the state marker to match the effective
+Source Catalog and the watcher marker to match the validated Stockbit config.
+It accepts four reviewed legacy seeds with one immutable origin revision only
+when the complete adjacent journal chain proves the current RSS projection and
+watcher-config revision. A fresh native root instead anchors at the newest item
+on its first poll without publishing history. Every live page is checked
+against the preflight timestamp/GUID ordering. If the cursor is absent from an untruncated page and
 an item ties its boundary, that lane stays blocked until ordering can be
 proven.
 
