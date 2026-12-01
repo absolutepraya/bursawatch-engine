@@ -175,3 +175,94 @@ def test_transition_cli_requires_private_plan_and_explicit_apply(tmp_path, monke
     monkeypatch.setenv("BURSAWATCH_ALLOW_COMPATIBLE_CATALOG_TRANSITION_APPLY", "1")
     assert main(["apply", *args]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "applied"
+
+
+# --- Retire mode: pause or remove one Telegram subscription without a hand-written transition ---
+
+def _retire_catalogs(endpoint: str | None = None, capability: str | None = None):
+    prior, _ = _catalogs()
+    target = {"revision": 4, "updated_at": "2026-09-28T00:00:00Z", "selected_securities": list(prior["selected_securities"]), "subscriptions": copy.deepcopy(prior["subscriptions"])}
+    for row in target["subscriptions"]:
+        if row["endpoint_id"] == endpoint and capability in (None, row["capability_id"]):
+            row["enabled"] = False
+            row["source"] = "unset"
+    return prior, target
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def test_retire_removes_one_endpoint_and_leaves_every_cursor_in_place(tmp_path, monkeypatch):
+    prior, target = _retire_catalogs("telegram:tuntunsekuritas")
+    root = _state(tmp_path)
+    before = _snapshot(root)
+    plan = build_plan(prior, target, root, retire=True)
+    assert plan["retire"] is True and plan["retired_endpoints"] == ["telegram:tuntunsekuritas"]
+    assert plan["enabled_telegram_endpoints"] == ["telegram:kelasinvestasiid", "telegram:phintasprofits", "telegram:phintraprofits"]
+    assert len(plan["cursor_sha256"]) == 3  # only retained endpoints are required to have a cursor
+    monkeypatch.setenv("BURSAWATCH_ALLOW_COMPATIBLE_CATALOG_TRANSITION_APPLY", "1")
+
+    result = apply_plan(plan, prior, target, root, retire=True)
+
+    after = _snapshot(root)
+    assert result["status"] == "applied" and result["preserved_cursor_count"] == 3
+    assert json.loads((root / "catalog-revision.json").read_text()) == {"revision": 4}
+    assert {path: content for path, content in after.items() if not path.startswith("catalog-")} == {path: content for path, content in before.items() if not path.startswith("catalog-")}
+    assert json.loads((root / "catalog-transitions" / "compatible-3-to-4.json").read_text())["plan"]["retired_endpoints"] == ["telegram:tuntunsekuritas"]
+    assert apply_plan(plan, prior, target, root, retire=True)["status"] == "applied"  # idempotent
+
+
+def test_retire_of_one_capability_keeps_the_endpoint_and_its_cursor(tmp_path):
+    prior, target = _retire_catalogs("telegram:phintasprofits", "stock_status")
+    plan = build_plan(prior, target, _state(tmp_path), retire=True)
+    assert plan["retired_endpoints"] == [] and "telegram:phintasprofits" in plan["enabled_telegram_endpoints"]
+
+
+def test_retire_is_opt_in_and_strict_mode_still_blocks_removal(tmp_path):
+    prior, target = _retire_catalogs("telegram:tuntunsekuritas")
+    with pytest.raises(TransitionBlocked, match="enabled Telegram"):
+        build_plan(prior, target, _state(tmp_path))
+
+
+@pytest.mark.parametrize("change", ["retained_row_changed", "row_enabled", "nothing_removed"])
+def test_retire_refuses_anything_but_removal(tmp_path, change):
+    prior, target = _retire_catalogs("telegram:tuntunsekuritas")
+    if change == "retained_row_changed":
+        target["subscriptions"][0]["settings"] = {"language": "en"}
+    elif change == "row_enabled":
+        extra = copy.deepcopy(prior["subscriptions"][0])
+        extra.update(endpoint_id="telegram:phintasprofits", capability_id="stock_status", settings={"language": "en"})
+        target["subscriptions"].append(dict(extra, endpoint_id="telegram:phintasprofits", address="phintasprofits"))
+        target["subscriptions"][0]["capability_id"] = "macro_news"
+    else:
+        prior, target = _catalogs()
+        target["subscriptions"] = [row for row in target["subscriptions"] if row["platform"] == "telegram"]
+    with pytest.raises(TransitionBlocked):
+        build_plan(prior, target, _state(tmp_path), retire=True)
+
+
+def test_retire_apply_must_repeat_the_previewed_mode(tmp_path, monkeypatch):
+    prior, target = _retire_catalogs("telegram:tuntunsekuritas")
+    root = _state(tmp_path)
+    plan = build_plan(prior, target, root, retire=True)
+    monkeypatch.setenv("BURSAWATCH_ALLOW_COMPATIBLE_CATALOG_TRANSITION_APPLY", "1")
+    with pytest.raises(TransitionBlocked):
+        apply_plan(plan, prior, target, root)  # strict apply of a retire preview
+    assert json.loads((root / "catalog-revision.json").read_text()) == {"revision": 3}
+
+
+def test_retire_command_line_requires_the_flag(tmp_path, monkeypatch, capsys):
+    prior, target = _retire_catalogs("telegram:tuntunsekuritas")
+    root = _state(tmp_path)
+    paths = {name: tmp_path / f"{name}.json" for name in ("prior", "target")}
+    for name, value in (("prior", prior), ("target", target)):
+        paths[name].write_text(json.dumps(value))
+    plan_file = tmp_path / "plans" / "plan.json"
+    base = ["--prior-catalog", str(paths["prior"]), "--target-catalog", str(paths["target"]), "--state-root", str(root), "--plan-file", str(plan_file)]
+    assert main(["preview", *base]) == 2
+    assert main(["preview", *base, "--retire"]) == 0
+    monkeypatch.setenv("BURSAWATCH_ALLOW_COMPATIBLE_CATALOG_TRANSITION_APPLY", "1")
+    assert main(["apply", *base]) == 2
+    assert main(["apply", *base, "--retire"]) == 0
+    assert json.loads((root / "catalog-revision.json").read_text()) == {"revision": 4}

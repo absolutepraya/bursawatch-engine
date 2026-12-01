@@ -70,6 +70,14 @@ never creates, resets, or moves cursors. Any Telegram row or selected-security
 change requires a separately reviewed transition. This is not a News backfill
 path; keep News future-only and do not replay source history.
 
+To pause or remove a Telegram subscription, preview and apply the same transition with `--retire` on both
+commands. Retire mode is opt-in and permits only removal: every remaining enabled row must be identical to its
+prior row, at least one enabled row must disappear, and a changed or added row is still rejected. The plan then
+records `retired_rows_sha256` and `retired_endpoints`. A retired endpoint's cursor stays on disk, untouched and
+inert, because the ingest polls only enabled endpoints and no transition can re-enable one. Retained endpoints
+must still have a valid cursor. Resume needs its own reviewed transition from a fresh future-only cursor.
+Apply must repeat the previewed mode, so applying a `--retire` preview without the flag is rejected.
+
 The Phintraco Swing route uses a separate revision-only transition when moving
 `trading_plans` from the legacy `telegram:phintraprofits` alias to
 `telegram:phintasprofits`. Both endpoint identities represent channel

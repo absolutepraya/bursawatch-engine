@@ -35,16 +35,23 @@ REVIEWED_PROJECTION_SHA256_REV9 = "f33381a2d0e452493d6c2f18ec63ce27b1433991abc24
 REVIEWED_PROJECTION_SHA256_REV10 = "c445298ecee3ffdc2d4d04f481abe0f16397623a0b9fb559d6c214fe15690f86"
 # Revision 11 is revision 10 plus exactly the three route rows of the reviewed Wall St Engine endpoint.
 REVIEWED_PROJECTION_SHA256_REV11 = "7c2703d658365d4422668d5af54ffac4fe4a0d22abb1fc14e0a19c05a68521c3"
-GENERATION_REVISIONS = (8, 9, 10, 11)
-# Reviewed generation edges: target revision -> (prior revision, added endpoint, journal name, marker label).
+GENERATION_REVISIONS = (8, 9, 10, 11, 12)
+# Reviewed generation edges: target revision -> prior revision, endpoint, journal name, marker label and operation.
+# `op` defaults to "add". A "retire" edge pauses or removes one endpoint: its subscription rows are disabled and its
+# profile is disabled, so one reviewed table row (plus the profile entry below) is all a later retirement needs.
+# A retire revision has no code-pinned projection digest, because the exact live row shape is only known once the
+# catalog is published. Its journaled transition proves the change structurally and pins the digest in the marker.
 GENERATION_EDGES = {
     9: {"prior": 8, "endpoint": "x:aleabitoreddit", "journal": "generation-8-to-9.json", "label": "8-to-9"},
     10: {"prior": 9, "endpoint": "x:jukan05", "journal": "generation-9-to-10.json", "label": "9-to-10"},
     11: {"prior": 10, "endpoint": "x:wallstengine", "journal": "generation-10-to-11.json", "label": "10-to-11"},
+    12: {"prior": 11, "endpoint": "x:wallstengine", "journal": "generation-11-to-12.json", "label": "11-to-12", "op": "retire"},
 }
 # The catalog revision at which each reviewed profile becomes enabled, and the number of enabled profiles at each revision.
 PROFILE_ENABLED_FROM = {"aleabitoreddit": 9, "jukan05": 10, "wallstengine": 11}
-ENABLED_PROFILES_AT = {8: 8, 9: 9, 10: 10, 11: 11}
+# The catalog revision from which a retired reviewed profile is off again.
+PROFILE_DISABLED_FROM = {"wallstengine": 12}
+ENABLED_PROFILES_AT = {8: 8, 9: 9, 10: 10, 11: 11, 12: 10}
 TRANSITION_TYPE = "x-compatible-catalog-transition"
 
 
@@ -76,7 +83,12 @@ def _state_root(value: Path) -> Path:
     return resolved
 
 
+def _edge_op(revision: int) -> str:
+    return GENERATION_EDGES.get(revision, {}).get("op", "add")
+
+
 def _reviewed_projection(revision: int) -> str | None:
+    """The code-pinned projection digest, or None for a retire revision pinned by its journaled transition."""
     return {8: REVIEWED_PROJECTION_SHA256, 9: REVIEWED_PROJECTION_SHA256_REV9, 10: REVIEWED_PROJECTION_SHA256_REV10, 11: REVIEWED_PROJECTION_SHA256_REV11}.get(revision)
 
 
@@ -191,14 +203,19 @@ def _require_x_transition_chain(root: Path, revision: int, *, allow_in_progress_
                 raise IntakeBlocked("X 7 to 8 journal does not prove the reviewed projection")
 
 
-def _fresh_generation_record(revision: int, snapshot: dict[str, Any] | None, profiles: tuple[Any, ...]) -> dict[str, Any]:
+def _fresh_generation_record(revision: int, snapshot: dict[str, Any] | None, profiles: tuple[Any, ...], pinned: str | None = None, *, trust_computed: bool = False) -> dict[str, Any]:
     if revision not in GENERATION_REVISIONS or type(snapshot) is not dict or snapshot.get("revision") != revision:
         raise IntakeBlocked("X generation requires a reviewed catalog revision")
     try:
         digest = _sha(_canonical(_projection(snapshot, profiles, (ENABLED_PROFILES_AT[revision],))))
     except (TransitionBlocked, TypeError, ValueError, KeyError) as error:
         raise IntakeBlocked("fresh X generation projection is unavailable") from error
-    if digest != _reviewed_projection(revision):
+    reviewed = _reviewed_projection(revision)
+    if reviewed is None and _edge_op(revision) == "retire":
+        # Pinned by the marker the journaled retire transition wrote; the preview alone may trust the computed digest.
+        if not trust_computed and (type(pinned) is not str or digest != pinned):
+            raise IntakeBlocked("fresh X generation projection differs from the reviewed catalog")
+    elif digest != reviewed:
         raise IntakeBlocked("fresh X generation projection differs from the reviewed catalog")
     return {"revision": revision, "generation": {"version": 1, "mode": "future_only", "projection_sha256": digest}}
 
@@ -253,9 +270,13 @@ def require_catalog_revision(root: Path, revision: int, bind: Any, *, snapshot: 
         raise IntakeBlocked("source catalog revision requires a package-owned transition")
     if "generation" in record:
         transitions = root / "catalog-transitions"
-        expected = _fresh_generation_record(revision, snapshot, profiles)
+        generation = record.get("generation")
+        pinned = generation.get("projection_sha256") if type(generation) is dict else None
+        expected = _fresh_generation_record(revision, snapshot, profiles, pinned)
         transitioned = _transitioned_record(expected) if revision in GENERATION_EDGES else None
-        if (record not in (expected, transitioned)
+        # A retire revision is never a fresh generation: only its journaled transition can pin it.
+        accepted = (transitioned,) if _reviewed_projection(revision) is None else (expected, transitioned)
+        if (record not in accepted
             or stat.S_IMODE(root.stat().st_mode) != 0o700 or stat.S_IMODE(marker.stat().st_mode) != 0o600):
             raise IntakeBlocked("fresh X generation record is invalid")
         if transitioned is not None and record == transitioned:
@@ -289,7 +310,7 @@ def _profiles_at(profiles: tuple[Any, ...], revision: int) -> tuple[Any, ...]:
     for profile_id in PROFILE_ENABLED_FROM:
         if len([p for p in profiles if getattr(p, "id", None) == profile_id]) != 1:
             raise TransitionBlocked("each reviewed X profile must exist exactly once in the watcher configuration")
-    return tuple(replace(p, enabled=revision >= PROFILE_ENABLED_FROM[p.id]) if p.id in PROFILE_ENABLED_FROM else p for p in profiles)
+    return tuple(replace(p, enabled=PROFILE_ENABLED_FROM[p.id] <= revision < PROFILE_DISABLED_FROM.get(p.id, revision + 1)) if p.id in PROFILE_ENABLED_FROM else p for p in profiles)
 
 
 def _is_generation_root(root: Path) -> bool:
@@ -305,8 +326,9 @@ def _edge_marker(revision: int) -> dict[str, Any]:
     return _transitioned_record({"revision": revision, "generation": {"version": 1, "mode": "future_only", "projection_sha256": _reviewed_projection(revision)}})
 
 
-def _validate_edge_journal(root: Path, target: int, *, expected_marker: dict[str, Any] | None = None) -> None:
+def _validate_edge_journal(root: Path, target: int, *, expected_marker: dict[str, Any] | None = None) -> dict[str, Any]:
     edge = GENERATION_EDGES[target]
+    retire = _edge_op(target) == "retire"
     path = root / "catalog-transitions" / edge["journal"]
     if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600:
         raise IntakeBlocked("X generation transition journal is unsafe")
@@ -315,19 +337,34 @@ def _validate_edge_journal(root: Path, target: int, *, expected_marker: dict[str
         plan = journal["plan"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise IntakeBlocked("X generation transition journal is invalid") from error
+    endpoint_key = "retired_endpoint" if retire else "added_endpoint"
     plan_keys = {"version", "status", "apply", "state_root", "from_revision", "to_revision", "prior_marker_sha256", "target_marker",
-                 "projection_sha256", "added_endpoint", "prior_catalog_sha256", "target_catalog_sha256", "watch_config_revision",
+                 "projection_sha256", endpoint_key, "prior_catalog_sha256", "target_catalog_sha256", "watch_config_revision",
                  "state_files", "reason"}
     if (type(journal) is not dict or set(journal) != {"version", "status", "plan"} or journal.get("version") != 1
         or journal.get("status") != "complete" or type(plan) is not dict or set(plan) != plan_keys
         or plan.get("version") != 1 or plan.get("status") != "preview" or plan.get("apply") is not False
         or plan.get("state_root") != str(root.resolve()) or (plan.get("from_revision"), plan.get("to_revision")) != (edge["prior"], target)
-        or plan.get("projection_sha256") != {"prior": _reviewed_projection(edge["prior"]), "target": _reviewed_projection(target)}
-        or plan.get("added_endpoint") != edge["endpoint"] or plan.get("target_marker") != (expected_marker or _edge_marker(target))
+        or plan.get(endpoint_key) != edge["endpoint"]
         or any(type(plan.get(key)) is not str or re.fullmatch(r"[0-9a-f]{64}", plan[key]) is None
                for key in ("prior_marker_sha256", "prior_catalog_sha256", "target_catalog_sha256"))
         or type(plan.get("watch_config_revision")) is not int or type(plan.get("state_files")) is not dict):
         raise IntakeBlocked(f"X generation transition journal does not prove the reviewed {edge['label']} edge")
+    digests = plan.get("projection_sha256")
+    if retire:
+        # A retire edge has no code-pinned target digest: its journal carries the digest it proved, and the marker repeats it.
+        reviewed_prior = _reviewed_projection(edge["prior"])
+        proved = (type(digests) is dict and set(digests) == {"prior", "target"}
+                  and all(type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None for value in digests.values())
+                  and (reviewed_prior is None or digests["prior"] == reviewed_prior)
+                  and plan.get("target_marker") == _transitioned_record({"revision": target, "generation": {"version": 1, "mode": "future_only", "projection_sha256": digests["target"]}})
+                  and (expected_marker is None or plan["target_marker"] == expected_marker))
+    else:
+        proved = (digests == {"prior": _reviewed_projection(edge["prior"]), "target": _reviewed_projection(target)}
+                  and plan.get("target_marker") == (expected_marker or _edge_marker(target)))
+    if not proved:
+        raise IntakeBlocked(f"X generation transition journal does not prove the reviewed {edge['label']} edge")
+    return plan
 
 
 def _require_generation_journal(root: Path, record: dict[str, Any], allow_extra: frozenset[str] = frozenset()) -> None:
@@ -344,31 +381,63 @@ def _require_generation_journal(root: Path, record: dict[str, Any], allow_extra:
     present = [target for target in chain if names[target] in entries]
     if present != chain[len(chain) - len(present):]:  # a root may start at a later revision, but never skips an edge it passed through
         raise IntakeBlocked("X generation transition history has a gap or unexpected entry")
-    for target in present:
-        _validate_edge_journal(root, target, expected_marker=record if target == revision else None)
+    plans = {target: _validate_edge_journal(root, target, expected_marker=record if target == revision else None) for target in present}
+    for earlier, later in zip(present, present[1:]):
+        # Consecutive edges must agree on the digest between them, so a retire edge cannot be spliced onto a different history.
+        if GENERATION_EDGES[later]["prior"] == earlier and plans[later]["projection_sha256"]["prior"] != plans[earlier]["projection_sha256"]["target"]:
+            raise IntakeBlocked("X generation transition history has a gap or unexpected entry")
+
+
+def _prior_pin(root: Path, current: Any, prior_revision: int) -> str | None:
+    """The digest that pins a retire prior revision: its marker while current, else the journal of the edge that wrote it."""
+    if _reviewed_projection(prior_revision) is not None:
+        return None
+    if type(current) is dict and current.get("revision") == prior_revision and type(current.get("generation")) is dict:
+        return current["generation"].get("projection_sha256")
+    try:
+        return json.loads((root / "catalog-transitions" / GENERATION_EDGES[prior_revision]["journal"]).read_text())["plan"]["projection_sha256"]["target"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+# Fields a retire edge may change on the retired endpoint's rows. Identity, capability, routing and credential fields may not change.
+RETIRE_MUTABLE_ROW_FIELDS = frozenset({"enabled", "source", "settings"})
+
+
+def _require_retire_rows(prior_rows: list[dict[str, Any]], target_rows: list[dict[str, Any]], endpoint: str) -> None:
+    """Retiring only disables the endpoint's rows. Every other row stays byte-identical."""
+    def keyed(rows: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
+        result = {(row.get("endpoint_id"), row.get("capability_id")): row for row in rows}
+        if len(result) != len(rows):
+            raise TransitionBlocked("catalog repeats an X subscription row")
+        return result
+    before, after = keyed(prior_rows), keyed(target_rows)
+    if set(before) != set(after):
+        raise TransitionBlocked("catalog change is not exactly the reviewed retirement")
+    retired = [key for key in before if key[0] == endpoint]
+    if not retired or not any(before[key].get("enabled") is True for key in retired):
+        raise TransitionBlocked("retired endpoint has no enabled subscription to retire")
+    for key, row in before.items():
+        if key[0] != endpoint:
+            if after[key] != row:
+                raise TransitionBlocked("catalog change is not exactly the reviewed retirement")
+            continue
+        fixed = lambda value: {k: v for k, v in value.items() if k not in RETIRE_MUTABLE_ROW_FIELDS}
+        if after[key].get("enabled") is not False or fixed(after[key]) != fixed(row):
+            raise TransitionBlocked("catalog change is not exactly the reviewed retirement")
 
 
 def _generation_plan(prior: dict[str, Any], target: dict[str, Any], root: Path) -> dict[str, Any]:
-    """Plan a reviewed X generation edge: the prior projection plus exactly the added endpoint's three route rows."""
+    """Plan a reviewed X generation edge: add exactly one endpoint's three route rows, or retire (disable) exactly one endpoint."""
     root = _state_root(root)
     revisions = (prior.get("revision"), target.get("revision"))
     edge = GENERATION_EDGES.get(revisions[1]) if type(revisions[1]) is int else None
     if edge is None or type(revisions[0]) is not int or revisions[0] != edge["prior"]:
         raise TransitionBlocked("this package release owns only the reviewed X generation edges")
     prior_revision, target_revision = revisions
+    retire = _edge_op(target_revision) == "retire"
     watcher_revision, live_profiles = _load_profiles()
     prior_profiles, target_profiles = _profiles_at(live_profiles, prior_revision), _profiles_at(live_profiles, target_revision)
-    try:
-        prior_record = _fresh_generation_record(prior_revision, prior, prior_profiles)
-        target_record = _transitioned_record(_fresh_generation_record(target_revision, target, target_profiles))
-        prior_rows = _projection(prior, prior_profiles, (ENABLED_PROFILES_AT[prior_revision],))
-        target_rows = _projection(target, target_profiles, (ENABLED_PROFILES_AT[target_revision],))
-    except (IntakeBlocked, TransitionBlocked) as error:
-        raise TransitionBlocked("catalog projections differ from the reviewed X generation edge") from error
-    added = [row for row in target_rows if row not in prior_rows]
-    if (any(row not in target_rows for row in prior_rows) or len(added) != 3
-        or {row.get("endpoint_id") for row in added} != {edge["endpoint"]}):
-        raise TransitionBlocked("catalog change is not exactly the reviewed route rows")
     marker = root / "catalog-revision.json"
     transitions = root / "catalog-transitions"
     journal_path = transitions / edge["journal"]
@@ -376,6 +445,20 @@ def _generation_plan(prior: dict[str, Any], target: dict[str, Any], root: Path) 
         current = json.loads(marker.read_text())
     except (OSError, ValueError) as error:
         raise TransitionBlocked("X generation marker is unavailable") from error
+    try:
+        prior_record = _fresh_generation_record(prior_revision, prior, prior_profiles, _prior_pin(root, current, prior_revision))
+        target_record = _transitioned_record(_fresh_generation_record(target_revision, target, target_profiles, trust_computed=True))
+        prior_rows = _projection(prior, prior_profiles, (ENABLED_PROFILES_AT[prior_revision],))
+        target_rows = _projection(target, target_profiles, (ENABLED_PROFILES_AT[target_revision],))
+    except (IntakeBlocked, TransitionBlocked) as error:
+        raise TransitionBlocked("catalog projections differ from the reviewed X generation edge") from error
+    if retire:
+        _require_retire_rows(prior_rows, target_rows, edge["endpoint"])
+    else:
+        added = [row for row in target_rows if row not in prior_rows]
+        if (any(row not in target_rows for row in prior_rows) or len(added) != 3
+            or {row.get("endpoint_id") for row in added} != {edge["endpoint"]}):
+            raise TransitionBlocked("catalog change is not exactly the reviewed route rows")
     if stat.S_IMODE(root.stat().st_mode) != 0o700 or stat.S_IMODE(marker.stat().st_mode) != 0o600:
         raise TransitionBlocked("X generation state root or marker is not private")
     journal_present = journal_path.exists() or transitions.is_symlink()
@@ -398,14 +481,21 @@ def _generation_plan(prior: dict[str, Any], target: dict[str, Any], root: Path) 
         state_files = _state_file_hashes(root, {marker, journal_path})
     except LegacySeedBlocked as error:
         raise TransitionBlocked("X source state cannot be hashed safely") from error
+    if retire:
+        endpoint_field = {"retired_endpoint": edge["endpoint"]}
+        reason = (f"Catalog revision {target_revision} disables exactly the subscription rows of the reviewed {edge['endpoint']} endpoint "
+                  f"and leaves every other revision {prior_revision} X row unchanged. Its cursor state is left in place and inert.")
+    else:
+        endpoint_field = {"added_endpoint": edge["endpoint"]}
+        reason = f"Catalog revision {target_revision} adds exactly the three route rows of the reviewed {edge['endpoint']} endpoint to the revision {prior_revision} X projection."
     return {
         "version": 1, "status": "preview", "apply": False, "state_root": str(root), "from_revision": prior_revision, "to_revision": target_revision,
         "prior_marker_sha256": _sha(_canonical(prior_record)), "target_marker": target_record,
-        "projection_sha256": {"prior": _reviewed_projection(prior_revision), "target": _reviewed_projection(target_revision)},
-        "added_endpoint": edge["endpoint"], "prior_catalog_sha256": _sha(_canonical(prior)),
+        "projection_sha256": {"prior": prior_record["generation"]["projection_sha256"], "target": target_record["generation"]["projection_sha256"]},
+        **endpoint_field, "prior_catalog_sha256": _sha(_canonical(prior)),
         "target_catalog_sha256": _sha(_canonical(target)), "watch_config_revision": watcher_revision,
         "state_files": state_files,
-        "reason": f"Catalog revision {target_revision} adds exactly the three route rows of the reviewed {edge['endpoint']} endpoint to the revision {prior_revision} X projection.",
+        "reason": reason,
     }
 
 
@@ -431,7 +521,7 @@ def _generation_apply(expected: dict[str, Any], prior: dict[str, Any], target: d
         _write_private_json(marker, current["target_marker"])
     _write_private_json(journal_path, {"version": 1, "status": "complete", "plan": current})
     return {"status": "applied", "from_revision": current["from_revision"], "to_revision": current["to_revision"],
-            "projection_sha256": _reviewed_projection(current["to_revision"])}
+            "projection_sha256": current["projection_sha256"]["target"]}
 
 
 def preview(prior: dict[str, Any], target: dict[str, Any], root: Path) -> dict[str, Any]:
