@@ -240,13 +240,14 @@ chain of completed journals. A retire revision never starts a fresh generation, 
 without its journal is rejected. After cutover a follow-up change may pin the live digest as a constant if a
 fresh generation at that revision is ever needed.
 
-Cutover is the onboarding sequence in reverse, started just after an `x-source-ingest` run (it runs every 10
-minutes): publish the catalog revision with the endpoint's rows disabled, disable the profile in the
-watcher configuration, then preview and apply the X edge on the live state root and the unchanged-projection
-transitions for Telegram and RSS, and confirm the next heartbeats. Each live step needs current-chat approval.
-Events already queued for the profile still deliver, because `enabled: false` never suppresses queued work.
-Remove the profile from the watcher configuration only after its queue and delivery ledger are empty, and never
-rename or reuse its ID.
+For cutover, pause the X, Telegram, and RSS source writers through their supported desired-schedule interfaces
+and confirm that no run of each writer is in flight. Then publish the catalog revision with the endpoint's rows
+disabled and disable the profile in the watcher configuration. Preview and apply the X edge and the applicable
+Telegram and RSS unchanged-projection transitions while their writers remain paused. Resume each writer through
+the same supported interface and verify the applied schedule revisions and subsequent heartbeats. Each live step
+needs current-chat approval. Events already queued for the profile still deliver, because `enabled: false` never
+suppresses queued work. Keep the disabled profile in the watcher configuration: later X transition planning
+requires every reviewed profile. Never rename or reuse its ID.
 
 Resume is not supported by this edge. Re-enabling an endpoint needs its own reviewed edge that starts it from a
 fresh future-only cursor, because the retired endpoint's old cursor would otherwise replay the paused gap.
