@@ -264,11 +264,12 @@ def test_group_and_legacy_work_are_claimed_by_one_x_owner_handler():
     assert all(item["status"] == "done" for item in results)
 
 
-def test_owner_handler_acknowledges_previously_suppressed_group_work(monkeypatch):
+@pytest.mark.parametrize("outcome", ["suppressed_ineligible", "analysis_failed"])
+def test_owner_handler_acknowledges_previously_terminal_group_work(monkeypatch, outcome):
     calls = []
     def fake_run(argv, **kwargs):
         calls.append(kwargs["input"])
-        return SimpleNamespace(returncode=0, stdout='{"outcome":"suppressed_ineligible"}')
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"outcome": outcome}))
     monkeypatch.setattr(runner.subprocess, "run", fake_run)
     runner._owner_handler({"pipeline_id": "x_post_route"})
     assert len(calls) == 1

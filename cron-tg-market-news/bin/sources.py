@@ -449,25 +449,30 @@ class TuntunNewsAdapter:
         entries_by_ticker: dict[str, str] = {}
         current_ticker: str | None = None
         current_lines: list[str] = []
+        complete_headline = False
 
         def flush() -> None:
-            if current_ticker is not None and len(current_lines) > 1:
+            if current_ticker is not None and (complete_headline or len(current_lines) > 1):
                 entries_by_ticker.setdefault(current_ticker, "\n".join(current_lines).strip())
 
-        for line in lines:
+        for index, line in enumerate(lines):
             entry = line.strip()
             normalized = re.sub(r"^[-•]\s+", "", entry)
             named_headline = _CORPORATE_NAMED_HEADLINE.fullmatch(normalized)
-            if named_headline is not None:
+            if (named_headline is not None and _ticker_from_match(named_headline) is not None
+                    and entry == normalized and not entry.endswith((".", "!", "?"))
+                    and (current_ticker is None or index == 0 or not lines[index - 1].strip())):
                 flush()
                 current_ticker = _ticker_from_match(named_headline)
                 current_lines = [entry]
+                complete_headline = True
                 continue
             header = _CORPORATE_ISSUER_HEADER.fullmatch(normalized)
             if header is not None:
                 flush()
                 current_ticker = _ticker_from_match(header)
                 current_lines = [entry]
+                complete_headline = False
                 continue
             match = _TICKER_LEAD.match(normalized)
             if match is not None:
@@ -478,6 +483,7 @@ class TuntunNewsAdapter:
                 flush()
                 current_ticker = None
                 current_lines = []
+                complete_headline = False
                 if ticker is not None:
                     # Preserve the first legacy entry and message-plus-ticker key.
                     entries_by_ticker.setdefault(ticker, entry)
@@ -487,6 +493,7 @@ class TuntunNewsAdapter:
                 flush()
                 current_ticker = None
                 current_lines = []
+                complete_headline = False
             elif current_ticker is not None and entry:
                 current_lines.append(entry)
         flush()

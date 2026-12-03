@@ -58,7 +58,7 @@ def _owner_handler(work: dict) -> None:
         receipt = json.loads(result.stdout.strip())
     except ValueError as error:
         raise RuntimeError("X owner receipt is invalid") from error
-    if type(receipt) is not dict or receipt.get("outcome") not in {"accepted", "irrelevant", "suppressed_ineligible"}:
+    if type(receipt) is not dict or receipt.get("outcome") not in {"accepted", "irrelevant", "suppressed_ineligible", "analysis_failed"}:
         raise RuntimeError("X owner receipt is invalid")
 
 

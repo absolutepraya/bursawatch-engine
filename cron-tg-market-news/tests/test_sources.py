@@ -149,6 +149,24 @@ def test_tuntun_corporate_entry_with_nested_parentheses_is_retained():
     assert candidates[0].source_text == source_entry
 
 
+def test_tuntun_named_headlines_keep_bulleted_company_references_as_facts():
+    text = ("CORPORATE\n\nBTN (BBTN) Rampungkan Pengalihan Kredit\n"
+            "- Kontrak dengan Bukit Asam (PTBA) senilai Rp1 triliun.\n"
+            "- Aturan (RKAB) berlaku tahun ini.\n"
+            "- Transaksi selesai hari ini.\n\n"
+            "Astra Agro (AALI) Umumkan Buyback\n\n"
+            "BBRI (PT Bank Rakyat Indonesia)\n\n"
+            "PTBA (PT Bukit Asam)\n- Produksi naik.")
+    items = TuntunNewsAdapter().extract_candidates(
+        15575, text, datetime(2026, 12, 3, tzinfo=timezone.utc), 3743, False)
+    assert [item.ticker for item in items] == ["BBTN", "AALI", "PTBA"]
+    assert "Bukit Asam (PTBA)" in items[0].source_text
+    assert "Aturan (RKAB)" in items[0].source_text
+    assert "Transaksi selesai" in items[0].source_text
+    assert items[1].source_text == "Astra Agro (AALI) Umumkan Buyback"
+    assert "Produksi naik" in items[2].source_text
+
+
 def test_tuntun_corporate_repeated_ticker_entries_keep_one_stable_candidate():
     first_plas = (
         "PLAS (PT Polaris Investama Tbk): PLAS menyiapkan sekitar Rp60,39 miliar "
