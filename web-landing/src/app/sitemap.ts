@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
-import { SITE_ORIGIN } from "@/lib/robots";
+import { SITE_URL } from "@/lib/seo";
 
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [{ url: `${SITE_ORIGIN}/`, changeFrequency: "weekly", priority: 1 }];
+  return process.env.BURSAWATCH_PREVIEW_MODE === "1" ? [] : [{ url: SITE_URL }];
 }

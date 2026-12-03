@@ -1,11 +1,32 @@
 import "@fontsource-variable/hanken-grotesk";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, SOCIAL_IMAGE } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Bursawatch: info saham cepat dan bisa dipercaya",
-  description:
-    "Berita, trading plan dan anotasi chart dari sekuritas dan analis terpercaya, dipilah dan dirangkum AI, langsung di Discord kamu.",
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  ...(process.env.BURSAWATCH_PREVIEW_MODE === "1"
+    ? { robots: { index: false, follow: false } }
+    : {
+        metadataBase: new URL(SITE_URL),
+        alternates: { canonical: SITE_URL },
+        openGraph: {
+          type: "website",
+          url: SITE_URL,
+          siteName: SITE_NAME,
+          locale: "id_ID",
+          title: SITE_TITLE,
+          description: SITE_DESCRIPTION,
+          images: [SOCIAL_IMAGE],
+        },
+        twitter: {
+          card: "summary_large_image",
+          title: SITE_TITLE,
+          description: SITE_DESCRIPTION,
+          images: [{ url: SOCIAL_IMAGE.url, alt: SOCIAL_IMAGE.alt }],
+        },
+      }),
 };
 
 export const viewport: Viewport = {

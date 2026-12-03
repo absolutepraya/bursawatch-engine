@@ -32,7 +32,7 @@ export type FeedMessage = {
 /** The hero delivery: a real #id-stocks-news message (7 Oct 2026, title and summary shortened) in the current format. */
 export const NEWS_FEED: FeedMessage[] = [
   {
-    time: "Hari ini 09.22",
+    time: "7 Okt 2026 09.22",
     source: "tuntun",
     via: "Tuntun",
     title: "REAL: Bersiap akuisisi HIGEN untuk ekspansi data center",
@@ -149,7 +149,7 @@ export const PROOF = {
     },
     {
       figure: "22 menit",
-      label: "median dari pos asli sampai ke Discord kamu",
+      label: "median dari pos X sampai ke Discord",
       detail: "7 dari 10 pos X sampai dalam 30 menit",
     },
     {
