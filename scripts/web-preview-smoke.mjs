@@ -36,6 +36,14 @@ try {
     const response = await page.goto(origin);
     assert.equal(response.status(), 200);
     assert.match(response.headers()["x-robots-tag"], /noindex/);
+    assert.match(await page.locator('meta[name="robots"]').getAttribute("content"), /noindex/);
+    assert.equal(await page.locator('link[rel="canonical"], meta[property="og:url"], script[type="application/ld+json"]').count(), 0);
+    const robots = await page.request.get(new URL("/robots.txt", origin).href);
+    assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
+    const sitemap = await page.request.get(new URL("/sitemap.xml", origin).href);
+    assert.doesNotMatch(await sitemap.text(), /<loc>/);
+    const llms = await page.request.get(new URL("/llms.txt", origin).href);
+    assert.equal(llms.status(), 404);
     const href = await page.getByRole("link", { name: /Masuk workspace/i }).first().getAttribute("href");
     assert.match(href, /^https:\/\/bursawatch-dash-pr-[1-9][0-9]*\.absolutepraya\.workers\.dev\/workspace$/);
     assert.equal(await page.getByRole("button", { name: "Demo coming soon", exact: true }).count(), 2);

@@ -26,6 +26,52 @@ try {
   assert.equal(iconResponse.status(), 200);
   assert.equal(iconResponse.headers()["x-content-type-options"], "nosniff");
   assert.equal(await page.locator("html").getAttribute("lang"), "id");
+  const canonical = "https://bursawatch.abhipraya.dev/";
+  assert.equal(
+    new URL(await page.locator('link[rel="canonical"]').getAttribute("href")).href,
+    canonical,
+  );
+  assert.equal(
+    new URL(await page.locator('meta[property="og:url"]').getAttribute("content")).href,
+    canonical,
+  );
+  assert.equal(await page.locator('meta[property="og:locale"]').getAttribute("content"), "id_ID");
+  assert.equal(
+    await page.locator('meta[name="twitter:card"]').getAttribute("content"),
+    "summary_large_image",
+  );
+  const socialImage = new URL(
+    await page.locator('meta[property="og:image"]').getAttribute("content"),
+  );
+  assert.equal(socialImage.origin, new URL(canonical).origin);
+  const imageResponse = await page.request.get(new URL(socialImage.pathname, base).href);
+  assert.equal(imageResponse.status(), 200);
+  assert.match(imageResponse.headers()["content-type"], /^image\/png/);
+
+  const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  const [website, application] = schema["@graph"];
+  assert.equal(website.url, canonical);
+  assert.equal(website.mainEntity["@id"], application["@id"]);
+  assert.equal(application["@type"], "SoftwareApplication");
+  assert.equal(application.description, await page.locator(".lp-lede").innerText());
+  assert.equal(
+    application.description,
+    await page.locator('meta[name="description"]').getAttribute("content"),
+  );
+  assert.equal(await page.locator("h1").count(), 1);
+
+  const sitemap = await page.request.get(new URL("/sitemap.xml", base).href);
+  assert.equal(sitemap.status(), 200);
+  assert.match(await sitemap.text(), /<loc>https:\/\/bursawatch\.abhipraya\.dev\/<\/loc>/);
+  const llms = await page.request.get(new URL("/llms.txt", base).href);
+  assert.equal(llms.status(), 200);
+  assert.match(llms.headers()["content-type"], /^text\/plain/);
+  const llmsBody = await llms.text();
+  assert.ok(llmsBody.includes(application.description));
+  for (const fragment of ["isinya", "swing-board", "bursawatch-pagi", "atur"]) {
+    assert.ok(llmsBody.includes(`${canonical}#${fragment}`));
+    assert.equal(await page.locator(`#${fragment}`).count(), 1);
+  }
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Langsung ke konten", exact: true });
   assert.equal(

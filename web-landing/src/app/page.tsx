@@ -15,6 +15,7 @@ import { HeroFlow } from "@/components/hero-flow";
 import { PainCards } from "@/components/pain-cards";
 import { CHANNELS, ENRG_PLAN, PROOF, FORUM_POSTS, SOURCES, src } from "@/lib/landing-content";
 import { MotionInit } from "@/components/motion-init";
+import { SITE_DESCRIPTION, SITE_SCHEMA } from "@/lib/seo";
 import { getWorkspaceLinks } from "@/lib/workspace-links";
 
 function DemoButton() {
@@ -29,6 +30,12 @@ export default function LandingPage() {
   const workspace = getWorkspaceLinks();
   return (
     <div className="lp">
+      {process.env.BURSAWATCH_PREVIEW_MODE !== "1" && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_SCHEMA).replace(/</g, "\\u003c") }}
+        />
+      )}
       <MotionInit />
       <a className="skip-link" href="#main-content">
         Langsung ke konten
@@ -36,8 +43,9 @@ export default function LandingPage() {
       <header className="lp-header">
         <Brand />
         <nav aria-label="Navigasi utama">
-          <a href="#isinya">Isinya</a>
+          <a href="#isinya">Berita saham</a>
           <a href="#swing-board">Swing board</a>
+          <a href="#bursawatch-pagi">Bursawatch Pagi</a>
           <a href="#atur">Atur sendiri</a>
         </nav>
         <div className="lp-header-actions">
@@ -54,14 +62,11 @@ export default function LandingPage() {
               Ga usah mantau semua akun.
               <span> Biar Bursawatch yang mantau.</span>
             </h1>
-            <p className="lp-lede">
-              Sekuritas, analis dan keterbukaan informasi IDX dipantau 24 jam, dirangkum AI, terus
-              dikirim langsung ke Discord kamu.
-            </p>
+            <p className="lp-lede">{SITE_DESCRIPTION}</p>
             <div className="lp-actions">
               <DemoButton />
               <a className="text-link" href="#isinya">
-                Lihat isinya <ArrowDown size={16} aria-hidden="true" />
+                Lihat contoh berita saham <ArrowDown size={16} aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -96,12 +101,13 @@ export default function LandingPage() {
             <BrandMark className="lp-intro-mark" />
             <div>
               <h2 id="intro-title">
-                Kenalin, Bursawatch.
-                <span> Udah dipilah, dari sumber kredibel.</span>
+                Berita emiten BEI.
+                <span> Dari keterbukaan informasi sampai laporan sekuritas.</span>
               </h2>
               <p>
-                Ga perlu ribet nyari sana-sini. Tiap info dipilah ke channel-nya, dirangkum AI dalam
-                Bahasa Indonesia, dan selalu ada link ke sumber aslinya.
+                Bursawatch memantau keterbukaan informasi Bursa Efek Indonesia (BEI), sekuritas, dan
+                analis. Ringkasannya dibagi ke channel Discord sesuai topik, jadi kamu bisa langsung
+                cari berita emiten, makro, atau trading plan.
               </p>
             </div>
           </div>
@@ -150,7 +156,7 @@ export default function LandingPage() {
           <div className="lp-copy" data-reveal>
             <h2 id="swing-title">
               Swing board.
-              <span> Semua trading ideas, satu tempat.</span>
+              <span> Trading plan saham dari sekuritas.</span>
             </h2>
             <p>
               Tiap trading plan dari sekuritas dapet thread sendiri. Statusnya ikut diperbarui:
@@ -227,13 +233,13 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="lp-section lp-brief" aria-labelledby="brief-title">
+        <section className="lp-section lp-brief" id="bursawatch-pagi" aria-labelledby="brief-title">
           <div className="lp-copy" data-reveal>
             <h2 id="brief-title">
-              Tiap pagi,
-              <span> Bursawatch Pagi.</span>
+              Bursawatch Pagi.
+              <span> Outlook IHSG sebelum pasar buka.</span>
             </h2>
-            <p>Sebelum market buka, satu rangkuman buat nentuin langkah hari ini:</p>
+            <p>Satu rangkuman buat cek kondisi pasar dan agenda ekonomi sebelum mulai hari.</p>
             <ol className="lp-brief-list">
               <li>Penutupan IHSG terakhir, level kunci dan outlook dari media.</li>
               <li>Pasar global: KOSPI, Nikkei, SPY, QQQ, EIDO dan USD/IDR.</li>
@@ -282,7 +288,8 @@ export default function LandingPage() {
         <Brand />
         <p>
           Berita dan trading plan di halaman ini diambil dari pengiriman asli Bursawatch, 16 Sep
-          sampai 1 Okt 2026. Morning brief di atas adalah pratinjau dengan data pasar 7 Okt 2026.
+          sampai 7 Okt 2026. Angka konsensus analis dan sentimen pada contoh pesan REAL adalah
+          ilustrasi. Bursawatch Pagi di atas adalah pratinjau dengan data pasar 7 Okt 2026.
           Informasi, bukan ajakan jual/beli saham.
         </p>
         <nav className="lp-footer-links" aria-label="Workspace">
