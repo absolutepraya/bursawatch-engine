@@ -167,6 +167,35 @@ def test_tuntun_named_headlines_keep_bulleted_company_references_as_facts():
     assert "Produksi naik" in items[2].source_text
 
 
+def test_tuntun_evening_update_keeps_exchange_actions_separate_from_issuer_news():
+    text = (
+        "Evening Update_Tuntun Sekuritas_20261203\n\n"
+        "HEADLINE\n\nRingkasan pasar hari ini.\n\n"
+        "CORPORATE\n\n"
+        "Mitratel (MTEL) Siapkan Buyback hingga Rp500 Miliar\n\n"
+        "Berlaku sampai 26 Februari 2027.\n\n"
+        "BEI Lanjutkan Suspensi Saham Wijaya Karya (WIKA)\n\n"
+        "WIKA menunda pembayaran bunga tiga obligasi.\n\n"
+        "BEI Buka Peluang Delisting AKKU, BAJA, FIRE, KING, dan KPIG\n\n"
+        "Kelima saham disuspensi karena data free float tidak sesuai.\n\n"
+        "Waskita Karya (WSKT) Likuidasi Cucu Usaha\n\n"
+        "Anak usaha dibubarkan karena berstatus dormant."
+    )
+    candidates = TuntunNewsAdapter().extract_candidates(
+        15580, text, datetime(2026, 12, 3, tzinfo=timezone.utc), 3743, False,
+    )
+    corporate = [item for item in candidates if item.source_kind is SourceKind.CORPORATE_ENTRY]
+    assert [(item.candidate_id, item.ticker) for item in corporate] == [
+        ("MTEL", "MTEL"), ("WIKA", "WIKA"), ("corporate-delisting-1", None), ("WSKT", "WSKT"),
+    ]
+    assert corporate[0].source_text.endswith("Berlaku sampai 26 Februari 2027.")
+    assert corporate[1].source_text.endswith("WIKA menunda pembayaran bunga tiga obligasi.")
+    assert corporate[2].source_text == (
+        "BEI Buka Peluang Delisting AKKU, BAJA, FIRE, KING, dan KPIG\n"
+        "Kelima saham disuspensi karena data free float tidak sesuai."
+    )
+
+
 def test_tuntun_corporate_repeated_ticker_entries_keep_one_stable_candidate():
     first_plas = (
         "PLAS (PT Polaris Investama Tbk): PLAS menyiapkan sekitar Rp60,39 miliar "
