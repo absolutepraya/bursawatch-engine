@@ -75,7 +75,7 @@ def test_unknown_error_falls_back_to_a_generic_fix():
     ({}, ""),
     ({"agent_rejections": 0, "agent_last_rejection": "x"}, ""),
     ({"agent_rejections": 2, "agent_last_rejection": "Copy exactly."},
-     "Scanner note: your previous submission for this item was rejected (2 of 3 allowed). Fix: Copy exactly. Correct only that problem and submit once more. After 3 rejections the item is skipped. "),
+     "Scanner note: your previous submission for this item was rejected (2 of 3 allowed). Fix: Copy exactly. Correct only that problem and submit once more. After 3 rejections the item is retained for review. "),
 ])
 def test_retry_note_only_appears_after_a_rejection(event, expected):
     assert retry_note(event) == expected

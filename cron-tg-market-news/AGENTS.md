@@ -1,5 +1,7 @@
 # Bursawatch Telegram Market News instructions
 
+Tuntun updates can omit Overview when they have an explicit Headline section. Corporate entries also accept a named issuer followed by a parenthesized ticker and headline.
+
 This file supplements the repository root `AGENTS.md`. It is the development and domain source of truth for the agent-backed `cron-tg-market-news` package. `SKILL.md` remains the concise Hermes runtime prompt.
 
 ## Runtime and deterministic boundary

@@ -28,6 +28,45 @@ from source_ingest import bind_catalog_revision
 from source_event_client import SourceEventHandoff
 
 
+def _rich_text(node: Any) -> str:
+    if node is None:
+        return ""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, (list, tuple)):
+        return "".join(_rich_text(item) for item in node)
+    for field in ("texts", "text", "alt", "source"):
+        value = getattr(node, field, None)
+        if value is not None:
+            return _rich_text(value)
+    return ""
+
+
+def _rich_page_lines(node: Any) -> list[str]:
+    if node is None:
+        return []
+    if isinstance(node, (list, tuple)):
+        return [line for item in node for line in _rich_page_lines(item)]
+    if type(node).__name__.startswith("Text"):
+        text = _rich_text(node).strip()
+        return [text] if text else []
+    cells = getattr(node, "cells", None)
+    if cells is not None:
+        row = " | ".join(line for cell in cells for line in _rich_page_lines(cell))
+        return [row] if row else []
+    return [line for field in ("title", "subtitle", "author", "text", "caption", "credit", "items", "blocks", "rows", "articles")
+            for line in _rich_page_lines(getattr(node, field, None))]
+
+
+def _message_text(message: Any) -> str:
+    ordinary = getattr(message, "raw_text", None) or getattr(message, "message", None)
+    if ordinary:
+        return ordinary
+    blocks = getattr(getattr(message, "rich_message", None), "blocks", None) or ()
+    paragraphs = ("\n".join(_rich_page_lines(block)) for block in blocks)
+    return "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
+
+
 PILOT = {
     "telegram:phintraprofits": ("1444713822", "phintraco", frozenset({"trading_plans"})),
     "telegram:phintasprofits": (None, "phintraco", frozenset({"company_news", "macro_news", "stock_status", "trading_plans"})),
@@ -589,7 +628,7 @@ def envelope(endpoint: dict[str, Any], message: Any, observed_at: datetime, *, r
     message_id = getattr(message, "id", None)
     if type(message_id) is not int or message_id <= 0:
         raise IntakeBlocked("Telegram message identity is invalid")
-    text = getattr(message, "raw_text", None) or getattr(message, "message", None) or ""
+    text = _message_text(message)
     if type(text) is not str:
         raise IntakeBlocked("Telegram message text is invalid")
     media_refs = list(media_refs or [])
@@ -619,7 +658,7 @@ def envelope(endpoint: dict[str, Any], message: Any, observed_at: datetime, *, r
     if reply_parent is not None:
         if getattr(reply_parent, "id", None) != reply:
             raise IntakeBlocked("Telegram reply parent identity is invalid")
-        body["reply_parent"] = {"message_id": reply, "text": getattr(reply_parent, "raw_text", None) or getattr(reply_parent, "message", "") or "", "published_at": _stamp(reply_parent.date), "has_photo": getattr(reply_parent, "photo", None) is not None}
+        body["reply_parent"] = {"message_id": reply, "text": _message_text(reply_parent), "published_at": _stamp(reply_parent.date), "has_photo": getattr(reply_parent, "photo", None) is not None}
     identity = {"payload": body, "media_refs": media_refs}
     content_hash = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     parser_version = "telegram-tuntun-1" if endpoint["endpoint_id"] == "telegram:tuntunsekuritas" else "telegram-pilot-1"

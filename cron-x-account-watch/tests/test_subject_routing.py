@@ -301,8 +301,10 @@ def test_rejections_are_counted_explained_to_the_next_agent_and_capped(tmp_path,
     with pytest.raises(agent_feedback.AgentRejection) as third:
         scan.submit_analysis_payload(payload, dry_run=True)
     assert third.value.attempts == 3 and third.value.final is True
-    assert scan.cli_error_report(third.value)["fix"].endswith("This item has now been skipped. Stop.")
-    assert state.load_state(storage)["outbox"] == []              # skipped for good, not re-claimed forever
+    assert scan.cli_error_report(third.value)["fix"].endswith("This item has been retained for review. Stop.")
+    saved = state.load_state(storage)
+    assert saved["outbox"] == []
+    assert saved["analysis_failures"][0]["post_id"] == wake["item"]["event_key"].partition(":")[2]
 
 
 def test_cli_error_report_adds_a_fix_only_for_rejections():

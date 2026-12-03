@@ -149,6 +149,24 @@ def test_tuntun_corporate_entry_with_nested_parentheses_is_retained():
     assert candidates[0].source_text == source_entry
 
 
+def test_tuntun_named_headlines_keep_bulleted_company_references_as_facts():
+    text = ("CORPORATE\n\nBTN (BBTN) Rampungkan Pengalihan Kredit\n"
+            "- Kontrak dengan Bukit Asam (PTBA) senilai Rp1 triliun.\n"
+            "- Aturan (RKAB) berlaku tahun ini.\n"
+            "- Transaksi selesai hari ini.\n\n"
+            "Astra Agro (AALI) Umumkan Buyback\n\n"
+            "BBRI (PT Bank Rakyat Indonesia)\n\n"
+            "PTBA (PT Bukit Asam)\n- Produksi naik.")
+    items = TuntunNewsAdapter().extract_candidates(
+        15575, text, datetime(2026, 12, 3, tzinfo=timezone.utc), 3743, False)
+    assert [item.ticker for item in items] == ["BBTN", "AALI", "PTBA"]
+    assert "Bukit Asam (PTBA)" in items[0].source_text
+    assert "Aturan (RKAB)" in items[0].source_text
+    assert "Transaksi selesai" in items[0].source_text
+    assert items[1].source_text == "Astra Agro (AALI) Umumkan Buyback"
+    assert "Produksi naik" in items[2].source_text
+
+
 def test_tuntun_corporate_repeated_ticker_entries_keep_one_stable_candidate():
     first_plas = (
         "PLAS (PT Polaris Investama Tbk): PLAS menyiapkan sekitar Rp60,39 miliar "
@@ -311,6 +329,25 @@ def test_tuntun_decorated_headline_skips_reserved_abbreviation_before_real_issue
     )
 
     assert [(candidate.candidate_id, candidate.ticker) for candidate in candidates] == [("BMRI", "BMRI")]
+
+
+def test_tuntun_current_update_without_overview_splits_named_corporate_headlines():
+    candidates = TuntunNewsAdapter().extract_candidates(
+        message_id=15575,
+        text=("Midday Update_Tuntun Sekuritas_20261203\nSummary\n\n"
+              "HEADLINE\n\nHeadline story\n\nDetailed headline.\n\n"
+              "MACRO & GLOBAL\n\nMacro headline\n\nMacro detail.\n\n"
+              "CORPORATE\n\nBTN (BBTN) Rampungkan Pengalihan Kredit\n\n"
+              "Bank menyelesaikan transaksi kredit.\n\n"
+              "Astra Agro (AALI) Umumkan Buyback\n\nPerusahaan mengumumkan buyback."),
+        published_at=datetime(2026, 12, 3, tzinfo=timezone.utc),
+        topic_id=3743,
+        direct_image=False,
+    )
+    assert [(item.candidate_id, item.ticker) for item in candidates] == [
+        ("lead", None), ("macro-1", None), ("BBTN", "BBTN"), ("AALI", "AALI")
+    ]
+    assert "Buyback" not in candidates[2].source_text
 
 
 def test_tuntun_midday_update_extracts_its_lead_and_each_macro_or_industry_paragraph():

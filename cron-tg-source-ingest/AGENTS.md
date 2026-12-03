@@ -1,5 +1,8 @@
 # Telegram source ingest
 
+Rich Telegram messages are flattened from their page blocks when ordinary message text is empty.
+Paragraph boundaries are preserved for the downstream news parser.
+
 This package owns active Telegram source intake with an automatic
 release unit and deployable runtime wrapper. Hermes job
 `bursawatch-tg-source-ingest` runs every minute. Its scope includes Phintraco

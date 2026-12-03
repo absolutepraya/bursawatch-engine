@@ -1,5 +1,8 @@
 # X source ingest
 
+An owner receipt of `analysis_failed` acknowledges a previously quarantined
+event on redelivery. The retained event remains available for review.
+
 This package supplements the repository `AGENTS.md`. It is an installable,
 scheduled source adapter. The existing Hermes X polling job invokes its
 wrapper; this package owns source polling and per-endpoint cursors. The
