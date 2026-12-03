@@ -56,9 +56,14 @@ Without that heading, the existing lead before `Overview` remains supported.
 
 Corporate entries may appear inside an update or in a separate Corporate
 message. Accept legacy ticker-colon entries, bullet-prefixed ticker-colon
-entries, and issuer-name headings followed by multiple fact lines. Each
+entries, and issuer-name headlines followed by fact lines. A BEI suspension
+headline ending in a parenthesized ticker creates an issuer candidate. A BEI
+potential-delisting headline with a list of issuers creates one tickerless
+candidate for the shared exchange action. Both require a headline boundary
+so a bullet or continuation sentence stays with its current entry. Each
 Corporate issuer uses `corporate_entry`, its original message ID, and the
-existing first-entry-per-ticker identity. Corporate items remain independent
+existing first-entry-per-ticker identity. Grouped notices use
+`corporate-delisting-N` in source order. Corporate items remain independent
 of Macro and Industry ranking budgets and classification readiness. The LLM
 still decides relevance and route; eligible issuer news uses ID Stocks News
 and its own tracker. Section boundaries do not override classification.

@@ -56,7 +56,10 @@ Tuntun `corporate_entry` items are independent issuer items, including entries
 parsed from a Corporate section inside a Midday or Evening Update. Classify
 only the supplied issuer evidence. An eligible issuer action belongs in
 `id_stocks_news`; its update origin does not make it Industry news. Apply the
-existing relevance and broad-topic route rules normally.
+existing relevance and broad-topic route rules normally. For a
+`corporate-delisting-N` candidate, summarize the shared BEI listing action once,
+include all affected tickers in the summary, and leave the ticker field empty.
+Use `macro_news` when eligible and use a macro subject when the schema requires it.
 
 Follow the shared common and category writing rules in `item.instruction`. The renderer owns the Ringkasan marker and deterministic quote tracker.
 

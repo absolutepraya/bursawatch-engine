@@ -17,6 +17,13 @@ _TICKER_LEAD = re.compile(
 )
 _CORPORATE_ISSUER_HEADER = re.compile(rf"^(?P<ticker>{_IDX_TICKER})\s+\([^\r\n]+\)\s*$")
 _CORPORATE_NAMED_HEADLINE = re.compile(rf"^[^\r\n()]+\s+\((?P<ticker>{_IDX_TICKER})\)\s+\S.*$")
+_CORPORATE_SUSPENSION_HEADLINE = re.compile(
+    rf"^(?i:BEI (?:Lanjutkan|Perpanjang|Cabut) Suspensi Saham) [^\r\n()]+\s+\((?P<ticker>{_IDX_TICKER})\)$"
+)
+_CORPORATE_DELISTING_HEADLINE = re.compile(
+    rf"^(?i:BEI Buka Peluang Delisting) "
+    rf"(?P<issuers>{_IDX_TICKER}(?:(?:,\s*(?:(?i:dan)\s+)?|\s+(?i:dan)\s+){_IDX_TICKER})+)$"
+)
 _TUNTUN_SECTIONS = (
     "Headline",
     "Overview",
@@ -446,31 +453,39 @@ class TuntunNewsAdapter:
         published_at: datetime,
         direct_image: bool,
     ) -> list[CompanyCandidate]:
-        entries_by_ticker: dict[str, str] = {}
+        entries: dict[str, tuple[str | None, str]] = {}
+        current_id: str | None = None
         current_ticker: str | None = None
         current_lines: list[str] = []
         complete_headline = False
+        delisting_count = 0
 
         def flush() -> None:
-            if current_ticker is not None and (complete_headline or len(current_lines) > 1):
-                entries_by_ticker.setdefault(current_ticker, "\n".join(current_lines).strip())
+            if current_id is not None and (complete_headline or len(current_lines) > 1):
+                entries.setdefault(current_id, (current_ticker, "\n".join(current_lines).strip()))
 
         for index, line in enumerate(lines):
             entry = line.strip()
             normalized = re.sub(r"^[-•]\s+", "", entry)
-            named_headline = _CORPORATE_NAMED_HEADLINE.fullmatch(normalized)
-            if (named_headline is not None and _ticker_from_match(named_headline) is not None
-                    and entry == normalized and not entry.endswith((".", "!", "?"))
-                    and (current_ticker is None or index == 0 or not lines[index - 1].strip())):
-                flush()
-                current_ticker = _ticker_from_match(named_headline)
-                current_lines = [entry]
-                complete_headline = True
-                continue
+            before_paragraph = index == 0 or not lines[index - 1].strip()
+            if entry == normalized and not entry.endswith((".", "!", "?")) and (current_id is None or before_paragraph):
+                headline = _CORPORATE_NAMED_HEADLINE.fullmatch(entry) or _CORPORATE_SUSPENSION_HEADLINE.fullmatch(entry)
+                headline_ticker = _ticker_from_match(headline) if headline is not None else None
+                delisting = _CORPORATE_DELISTING_HEADLINE.fullmatch(entry)
+                issuers = _TUNTUN_HEADLINE_TICKER.findall(delisting["issuers"]) if delisting is not None else []
+                if headline_ticker is not None or (len(set(issuers)) > 1 and all(_issuer_ticker(t) for t in issuers)):
+                    flush()
+                    current_id = current_ticker = headline_ticker
+                    if current_ticker is None:
+                        delisting_count += 1
+                        current_id = f"corporate-delisting-{delisting_count}"
+                    current_lines = [entry]
+                    complete_headline = True
+                    continue
             header = _CORPORATE_ISSUER_HEADER.fullmatch(normalized)
             if header is not None:
                 flush()
-                current_ticker = _ticker_from_match(header)
+                current_id = current_ticker = _ticker_from_match(header)
                 current_lines = [entry]
                 complete_headline = False
                 continue
@@ -481,20 +496,20 @@ class TuntunNewsAdapter:
                     current_lines.append(entry)
                     continue
                 flush()
-                current_ticker = None
+                current_id = current_ticker = None
                 current_lines = []
                 complete_headline = False
                 if ticker is not None:
                     # Preserve the first legacy entry and message-plus-ticker key.
-                    entries_by_ticker.setdefault(ticker, entry)
+                    entries.setdefault(ticker, (ticker, entry))
                 continue
             if re.match(rf"^{_IDX_TICKER}\s+\(", normalized):
                 # An incomplete issuer header must not contaminate its predecessor.
                 flush()
-                current_ticker = None
+                current_id = current_ticker = None
                 current_lines = []
                 complete_headline = False
-            elif current_ticker is not None and entry:
+            elif current_id is not None and entry:
                 current_lines.append(entry)
         flush()
         return [
@@ -506,8 +521,9 @@ class TuntunNewsAdapter:
                 published_at,
                 entry,
                 direct_image,
+                candidate_id=candidate_id,
             )
-            for ticker, entry in entries_by_ticker.items()
+            for candidate_id, (ticker, entry) in entries.items()
         ]
 
 

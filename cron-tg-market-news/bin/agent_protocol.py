@@ -25,14 +25,20 @@ _BASE_INSTRUCTION = (
     "Use only supplied evidence; qualified implications must satisfy the shared category guidance. Judge advice and education semantically in this analysis, excluding advice-only, educational or promotional material. Do not generate investment instructions. Preserve source-reported targets, transactions, price changes and attributed research when they are material news, including their periods, units and uncertainty.\n"
     "Classify this one candidate and submit only the closed JSON schema through the idx-market-news watcher wrapper's submit-classification command.\n"
 ) + news_format.WRITING_INSTRUCTION
+_GROUPED_BEI_INSTRUCTION = (
+    "For a Tuntun candidate whose key ends in :corporate-delisting-N (where N is a number), "
+    "treat the notice as one shared BEI listing action. If eligible, route it to macro_news and name every "
+    "affected ticker in the summary. Leave ticker empty and do not choose a focus company. "
+    "When the schema requires subject, use kind macro with evidence from the exchange notice."
+)
 TUNTUN_INSTRUCTION = _BASE_INSTRUCTION + (
     "For id_stocks_news, include a source-grounded Indonesian sentence-case title beginning with the exact supplied "
     "ticker and colon. For macro_news or exclude, use a source-grounded Indonesian sentence-case title without a ticker "
     "prefix. Do not end a title with punctuation. Return route as id_stocks_news, macro_news, or exclude. Use id_stocks_news "
     "only when the supplied issuer is central to the source, macro_news for material macro news. A candidate whose source_kind "
     "is tuntun_update_industry must use macro_news when material because the scanner delivers it to the Industry channel. Use exclude "
-    "for anything ineligible. Keep summary as plain factual sentences without a Ringkasan marker."
-)
+    "for anything ineligible. Keep summary as plain factual sentences without a Ringkasan marker. "
+) + _GROUPED_BEI_INSTRUCTION
 PHINTRACO_INSTRUCTION = _BASE_INSTRUCTION + (
     "For a Phintraco candidate, include a source-grounded sentence-case title and return route as id_stocks_news, macro_news, or exclude. Start issuer titles with the supplied ticker and colon; use a natural macro headline. "
     "Use id_stocks_news only when the supplied IDX issuer is clearly central to the report. Use macro_news for a "
@@ -110,8 +116,8 @@ SUBJECT_INSTRUCTION = _BASE_INSTRUCTION + news_subject.INSTRUCTION + news_subjec
     "for ineligible material. Include subject for every result, including excluded material, so the routing decision "
     "remains auditable. For a verified current security, begin the company headline with TICKER colon; otherwise use a natural company-name "
     "headline. Do not include a Ringkasan marker or an ending punctuation mark. Preserve Phintraco research attribution "
-    "and distinguish forecasts from reported results."
-)
+    "and distinguish forecasts from reported results. "
+) + _GROUPED_BEI_INSTRUCTION
 
 
 def mark_subject_contract(state: dict[str, object], key: str) -> None:
