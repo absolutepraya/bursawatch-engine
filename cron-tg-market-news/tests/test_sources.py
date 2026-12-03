@@ -313,6 +313,25 @@ def test_tuntun_decorated_headline_skips_reserved_abbreviation_before_real_issue
     assert [(candidate.candidate_id, candidate.ticker) for candidate in candidates] == [("BMRI", "BMRI")]
 
 
+def test_tuntun_current_update_without_overview_splits_named_corporate_headlines():
+    candidates = TuntunNewsAdapter().extract_candidates(
+        message_id=15575,
+        text=("Midday Update_Tuntun Sekuritas_20261203\nSummary\n\n"
+              "HEADLINE\n\nHeadline story\n\nDetailed headline.\n\n"
+              "MACRO & GLOBAL\n\nMacro headline\n\nMacro detail.\n\n"
+              "CORPORATE\n\nBTN (BBTN) Rampungkan Pengalihan Kredit\n\n"
+              "Bank menyelesaikan transaksi kredit.\n\n"
+              "Astra Agro (AALI) Umumkan Buyback\n\nPerusahaan mengumumkan buyback."),
+        published_at=datetime(2026, 12, 3, tzinfo=timezone.utc),
+        topic_id=3743,
+        direct_image=False,
+    )
+    assert [(item.candidate_id, item.ticker) for item in candidates] == [
+        ("lead", None), ("macro-1", None), ("BBTN", "BBTN"), ("AALI", "AALI")
+    ]
+    assert "Buyback" not in candidates[2].source_text
+
+
 def test_tuntun_midday_update_extracts_its_lead_and_each_macro_or_industry_paragraph():
     candidates = TuntunNewsAdapter().extract_candidates(
         message_id=14786,

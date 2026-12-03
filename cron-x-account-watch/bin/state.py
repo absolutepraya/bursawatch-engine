@@ -29,6 +29,7 @@ def new_state() -> dict:
         "deliveries": [],
         "cleanup": [],
         "source_events": {},
+        "analysis_failures": [],
         "filtered_since_last_heartbeat": 0,
     }
 
@@ -49,6 +50,9 @@ def load_state(path: Path) -> dict:
     if "cleanup" not in value:
         value["cleanup"] = []
     value.setdefault("source_events", {})
+    value.setdefault("analysis_failures", [])
+    if type(value["analysis_failures"]) is not list:
+        raise ValueError("x-post-watch state is invalid")
     if type(value["deliveries"]) is not list or type(value["cleanup"]) is not list or type(value["source_events"]) is not dict:
         raise ValueError("x-post-watch state is invalid")
     if "filtered_since_last_heartbeat" not in value:
@@ -425,6 +429,15 @@ def suppress_ineligible(value: dict, event: dict) -> None:
     if source_key is None or source_key not in value["source_events"]:
         raise ValueError("X source event is missing its durable identity")
     value["source_events"][source_key]["outcome"] = "suppressed_ineligible"
+    value["outbox"].remove(event)
+
+
+def quarantine_analysis_failure(value: dict, event: dict) -> None:
+    """Retain failed evidence without blocking the active queue or calling it irrelevant."""
+    source_key = event.get("source_event_key")
+    if source_key in value.get("source_events", {}):
+        value["source_events"][source_key]["outcome"] = "analysis_failed"
+    value.setdefault("analysis_failures", []).append(event)
     value["outbox"].remove(event)
 
 

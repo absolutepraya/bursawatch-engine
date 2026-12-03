@@ -23,6 +23,7 @@ import tempfile
 import time
 from typing import Any, Iterator, Sequence
 from urllib.error import HTTPError, URLError
+from http.client import RemoteDisconnected
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -506,7 +507,7 @@ class GitHubClient:
             if exc.code == 404:
                 raise ReleaseError("GitHub repository or workflow endpoint was not found") from exc
             raise TransientReleaseError(f"GitHub API returned {exc.code}") from exc
-        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+        except (URLError, TimeoutError, RemoteDisconnected, json.JSONDecodeError) as exc:
             raise TransientReleaseError("GitHub API request failed") from exc
 
 

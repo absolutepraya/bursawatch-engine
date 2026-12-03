@@ -16,6 +16,7 @@ _TICKER_LEAD = re.compile(
     rf"^(?P<ticker>{_IDX_TICKER})\s*(?:\([^\r\n]*\))?\s*:\s*\S.*$"
 )
 _CORPORATE_ISSUER_HEADER = re.compile(rf"^(?P<ticker>{_IDX_TICKER})\s+\([^\r\n]+\)\s*$")
+_CORPORATE_NAMED_HEADLINE = re.compile(rf"^[^\r\n()]+\s+\((?P<ticker>{_IDX_TICKER})\)\s+\S.*$")
 _TUNTUN_SECTIONS = (
     "Headline",
     "Overview",
@@ -373,9 +374,9 @@ class TuntunNewsAdapter:
         direct_image: bool,
     ) -> list[CompanyCandidate]:
         overview_index = _section_index(lines, "Overview")
-        if overview_index is None:
-            return []
         headline_index = _section_index(lines, "Headline")
+        if overview_index is None and headline_index is None:
+            return []
         lead_lines = (
             _section_body(lines, headline_index)
             if headline_index is not None
@@ -456,6 +457,12 @@ class TuntunNewsAdapter:
         for line in lines:
             entry = line.strip()
             normalized = re.sub(r"^[-•]\s+", "", entry)
+            named_headline = _CORPORATE_NAMED_HEADLINE.fullmatch(normalized)
+            if named_headline is not None:
+                flush()
+                current_ticker = _ticker_from_match(named_headline)
+                current_lines = [entry]
+                continue
             header = _CORPORATE_ISSUER_HEADER.fullmatch(normalized)
             if header is not None:
                 flush()

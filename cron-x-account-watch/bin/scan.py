@@ -1132,12 +1132,9 @@ def submit_analysis_payload(payload: object, dry_run: bool | None = None) -> dic
                 agent_feedback.record_rejection_sample(storage.parent / "agent-rejections.jsonl", payload, error, attempt=attempts)
                 final = attempts >= agent_feedback.MAX_REJECTIONS
                 if final:
-                    if event.get("source_event_key") in value.get("source_events", {}):
-                        state.suppress_ineligible(value, event)
-                    else:
-                        state.discard_analysis(value, payload["event_key"])
-                    _report_control_event(reporter, run_id, "agent-submission-skipped-after-rejections", level="warning", phase="agent",
-                        event_type="agent.submission.rejected", message="X item skipped after repeated rejected submissions",
+                    state.quarantine_analysis_failure(value, event)
+                    _report_control_event(reporter, run_id, "agent-submission-quarantined-after-rejections", level="warning", phase="agent",
+                        event_type="agent.submission.rejected", message="X item retained after repeated rejected submissions",
                         attributes={"reason": "rejections_exhausted", "attempts": attempts})
                 state.save_state(storage, value)
                 if final:
@@ -1328,7 +1325,7 @@ def cli_error_report(exc: BaseException) -> dict[str, object]:
     if isinstance(exc, agent_feedback.AgentRejection):
         report.update(attempt=exc.attempts, attempts_allowed=agent_feedback.MAX_REJECTIONS, final=exc.final)
         if exc.final:
-            report["fix"] += " This item has now been skipped. Stop."
+            report["fix"] += " This item has been retained for review. Stop."
     return report
 
 

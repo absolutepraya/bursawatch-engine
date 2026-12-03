@@ -1,6 +1,20 @@
 import json
 
 import state
+
+
+def test_analysis_failure_retains_evidence_and_does_not_mark_item_ineligible(tmp_path):
+    value = state.new_state()
+    event = {"profile_id": "example", "post_id": "42", "source_event_key": "event-42", "post": {"text": "company news"}}
+    value["outbox"].append(event)
+    value["source_events"]["event-42"] = {"outcome": "accepted"}
+    state.quarantine_analysis_failure(value, event)
+    path = tmp_path / "state.json"
+    state.save_state(path, value)
+    saved = state.load_state(path)
+    assert saved["outbox"] == []
+    assert saved["analysis_failures"][0]["post"]["text"] == "company news"
+    assert saved["source_events"]["event-42"]["outcome"] == "analysis_failed"
 from datetime import UTC, datetime, timedelta
 from models import PostKind, SourceMedia, SourcePost
 

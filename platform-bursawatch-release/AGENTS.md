@@ -1,5 +1,7 @@
 # Bursawatch release-agent instructions
 
+GitHub API connections closed without a response are transient and follow the existing retry backoff. This does not change the block applied to failures during deployment.
+
 This host-bound platform package defines the VPS-local pull release agent for
 eligible Bursawatch `main` commits. The running agent is installed once at
 `~/.local/lib/bursawatch-release/`; ordinary releases do not update its code,

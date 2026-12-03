@@ -22,6 +22,28 @@ from bursawatch_discord_delivery import DELIVERY_RECEIPT_WAIT_SECONDS, Operation
 
 
 NOW = datetime(2026, 9, 24, tzinfo=timezone.utc)
+
+
+def test_rich_telegram_blocks_preserve_paragraphs_and_nested_text():
+    from adapter import _message_text
+    TextPlain = type("TextPlain", (), {})
+    TextConcat = type("TextConcat", (), {})
+    first = TextPlain()
+    first.text = "BTN "
+    second = TextPlain()
+    second.text = "(BBTN) News"
+    joined = TextConcat()
+    joined.texts = [first, second]
+    paragraph = TextPlain()
+    paragraph.text = "Company details."
+    message = SimpleNamespace(raw_text="", message="", rich_message=SimpleNamespace(blocks=[
+        SimpleNamespace(text=joined), SimpleNamespace(text=paragraph),
+    ]))
+    assert _message_text(message) == "BTN (BBTN) News\n\nCompany details."
+    message.raw_text = "Ordinary message"
+    assert _message_text(message) == "Ordinary message"
+
+
 ENDPOINT = {"platform": "telegram", "endpoint_id": "telegram:phintraprofits", "publisher_id": "phintraco", "address": "phintraprofits", "provider_id": "1444713822", "catalog_revision": 7, "capabilities": {"trading_plans"}}
 NEWS_ENDPOINT = {"platform": "telegram", "endpoint_id": "telegram:phintasprofits", "publisher_id": "phintraco", "address": "phintasprofits", "provider_id": None, "catalog_revision": 7, "capabilities": {"company_news"}}
 PHINTAS_SWING_ENDPOINT = {"platform": "telegram", "endpoint_id": "telegram:phintasprofits", "publisher_id": "phintraco", "address": "phintasprofits", "provider_id": None, "catalog_revision": 8, "capabilities": {"trading_plans"}}

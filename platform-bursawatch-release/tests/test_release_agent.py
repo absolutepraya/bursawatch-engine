@@ -1041,6 +1041,18 @@ def test_blocked_record_keeps_sanitized_command_diagnostics(tmp_path: Path):
     assert record["stderr"] == "authorization=<redacted>\n"
 
 
+def test_github_disconnected_response_is_transient(monkeypatch, tmp_path: Path):
+    from http.client import RemoteDisconnected
+
+    def disconnected(*args, **kwargs):
+        raise RemoteDisconnected("remote closed connection")
+
+    monkeypatch.setattr(release_agent, "urlopen", disconnected)
+    client = release_agent.GitHubClient(make_settings(tmp_path))
+    with pytest.raises(release_agent.TransientReleaseError, match="GitHub API request failed"):
+        client.current_main_sha()
+
+
 def test_release_status_posts_with_the_scoped_status_token(monkeypatch, tmp_path: Path):
     requests = []
 

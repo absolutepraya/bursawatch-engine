@@ -33,7 +33,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"^items require generated titles", "This account does not take an items list. Use the single-item form it asked for."),
     (r"^items must contain one to sixteen", "Send between 1 and 16 items."),
     (r"^news item has unexpected fields",
-     "Each item has exactly title, summary and route, plus subject and ticker for news. Remove any other key and do not leave one out."),
+     "Each item has exactly title, summary, route, subject and ticker. For a company, put company inside subject, never directly inside the item."),
     (r"^multi-item schema supports news routes only",
      "An items list may only use news routes (company, industry or macro). Send a swing post on its own, in the scalar form."),
     (r"^analysis submission has unexpected or missing fields",
@@ -104,7 +104,7 @@ def retry_note(event: dict) -> str:
     if type(attempts) is not int or attempts < 1 or type(guidance) is not str or not guidance:
         return ""
     return (f"Scanner note: your previous submission for this item was rejected ({attempts} of {MAX_REJECTIONS} allowed). "
-            f"Fix: {guidance} Correct only that problem and submit once more. After {MAX_REJECTIONS} rejections the item is skipped. ")
+            f"Fix: {guidance} Correct only that problem and submit once more. After {MAX_REJECTIONS} rejections the item is retained for review. ")
 
 
 MAX_REJECTION_SAMPLES = 500
